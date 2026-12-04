@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import useSWR from 'swr'
-import { Plus, PackageSearch, Filter, X, Search, Printer, ArrowLeft, Trash2, FileSpreadsheet, CheckSquare, Layers, Banknote, Link2, Truck, Pencil, AlertTriangle, HandCoins } from 'lucide-react'
+import { Plus, PackageSearch, Filter, X, Search, Printer, ArrowLeft, Trash2, FileSpreadsheet, CheckSquare, Layers, Banknote, Link2, Truck, Pencil, AlertTriangle, HandCoins, TrendingUp } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -468,6 +468,71 @@ export function ShipmentsModule() {
         </Card>
       )}
 
+      {/* لوحات الإجمالي — للعميل وللمقاول بالتفصيل (النولون + البنود) */}
+      {totals && (cols.grand || cols.suppliers) && (totals.grand != null || totals.contractorTotal != null) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 print:hidden">
+          {/* لوحة إجمالي العميل — النولون + بنود العميل (تعتيق/مبيت/تحويلة/دروب) */}
+          {cols.grand && totals.grand != null && (
+            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <HandCoins className="size-4" />
+                  إجمالي العميل
+                </div>
+                <div className="text-lg font-bold text-primary tnum num-ltr">{fmtNum(totals.grand)} ج.م</div>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] tnum">
+                <div className="flex items-center justify-between"><span className="text-muted-foreground">نولون العميل</span><b className="num-ltr">{fmtNum(totals.freight ?? 0)}</b></div>
+                {cols.customerExtras && <div className="flex items-center justify-between"><span className="text-muted-foreground">تعتيق العميل</span><b className="num-ltr">{fmtNum(totals.agingCustomer ?? 0)}</b></div>}
+                {cols.customerExtras && <div className="flex items-center justify-between"><span className="text-muted-foreground">مبيت العميل</span><b className="num-ltr">{fmtNum(totals.overnightCustomer ?? 0)}</b></div>}
+                {cols.customerExtras && <div className="flex items-center justify-between"><span className="text-muted-foreground">تحويلة العميل</span><b className="num-ltr">{fmtNum(totals.transferCustomer ?? 0)}</b></div>}
+                {cols.customerExtras && <div className="flex items-center justify-between"><span className="text-muted-foreground">دروب العميل</span><b className="num-ltr">{fmtNum(totals.dropCustomer ?? 0)}</b></div>}
+              </div>
+              <div className="border-t border-primary/20 pt-1.5 text-[10px] text-muted-foreground">
+                نولون العميل + بنود العميل الإضافية (تعتيق + مبيت + تحويلة + دروب)
+              </div>
+            </div>
+          )}
+          {/* لوحة إجمالي المقاول — النولون + بنود المقاول (تعتيق/مبيت/تحويلة/دروب) */}
+          {cols.suppliers && totals.contractorTotal != null && (
+            <div className="rounded-2xl border border-muted-foreground/30 bg-muted/30 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <Truck className="size-4" />
+                  إجمالي المقاول
+                </div>
+                <div className="text-lg font-bold text-foreground tnum num-ltr">{fmtNum(totals.contractorTotal)} ج.م</div>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] tnum">
+                <div className="flex items-center justify-between"><span className="text-muted-foreground">نولون المقاول</span><b className="num-ltr">{fmtNum(totals.suppliers ?? 0)}</b></div>
+                {cols.aging && <div className="flex items-center justify-between"><span className="text-muted-foreground">تعتيق المقاول</span><b className="num-ltr">{fmtNum(totals.aging ?? 0)}</b></div>}
+                {cols.overnight && <div className="flex items-center justify-between"><span className="text-muted-foreground">مبيت المقاول</span><b className="num-ltr">{fmtNum(totals.overnight ?? 0)}</b></div>}
+                {cols.transfer && <div className="flex items-center justify-between"><span className="text-muted-foreground">تحويلة المقاول</span><b className="num-ltr">{fmtNum(totals.transfer ?? 0)}</b></div>}
+                {cols.drop && <div className="flex items-center justify-between"><span className="text-muted-foreground">دروب المقاول</span><b className="num-ltr">{fmtNum(totals.drop ?? 0)}</b></div>}
+              </div>
+              <div className="border-t border-muted-foreground/20 pt-1.5 text-[10px] text-muted-foreground">
+                نولون المقاول + بنود المقاول الإضافية (تعتيق + مبيت + تحويلة + دروب)
+              </div>
+            </div>
+          )}
+          {/* لوحة المكسب — الفرق بين إجمالي العميل وإجمالي المقاول */}
+          {cols.grand && cols.suppliers && totals.tripMargin != null && (
+            <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 space-y-2 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  <TrendingUp className="size-4" />
+                  صافي مكسب النقلات
+                </div>
+                <div className={cn('text-lg font-bold tnum num-ltr', (totals.tripMargin ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400')}>{fmtNum(totals.tripMargin)} ج.م</div>
+              </div>
+              <div className="text-[11px] tnum text-muted-foreground leading-relaxed">
+                إجمالي العميل <b className="text-primary num-ltr">{fmtNum(totals.grand ?? 0)}</b> − إجمالي المقاول <b className="text-foreground num-ltr">{fmtNum(totals.contractorTotal ?? 0)}</b> = <b className={cn('num-ltr', (totals.tripMargin ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400')}>{fmtNum(totals.tripMargin)}</b>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* شريط جدول الصباح — إحصاءات الحالة اليومية + الإجمالي النقلة */}
       {totals && (
         <div className="rounded-2xl border border-border bg-card elev-sm px-3 py-2.5 print:hidden">
@@ -485,26 +550,6 @@ export function ShipmentsModule() {
               {totals.returned > 0 && <span className="text-rose-700 tnum dark:text-rose-400">مرتجعة: <b>{fmtNum(totals.returned)}</b></span>}
               {totals.delivered > 0 && <span className="text-emerald-700 tnum dark:text-emerald-400">مُسلّمة: <b>{fmtNum(totals.delivered)}</b></span>}
             </>}
-            {(cols.aging || cols.overnight || cols.transfer || cols.drop) && (totals.aging || totals.overnight || totals.transfer || totals.drop) ? (
-              <span className="tnum text-muted-foreground">
-                بنود النقلة:
-                {cols.aging && <> تعتيق <b className="text-foreground">{fmtNum(totals.aging ?? 0)}</b></>}
-                {cols.overnight && <> • مبيت <b className="text-foreground">{fmtNum(totals.overnight ?? 0)}</b></>}
-                {cols.transfer && <> • تحويلة <b className="text-foreground">{fmtNum(totals.transfer ?? 0)}</b></>}
-                {cols.drop && <> • دروب <b className="text-foreground">{fmtNum(totals.drop ?? 0)}</b></>}
-              </span>
-            ) : null}
-            {cols.customerExtras && (totals.agingCustomer || totals.overnightCustomer || totals.transferCustomer || totals.dropCustomer) ? (
-              <span className="tnum">
-                بنود العميل:
-                <b className="text-primary">{fmtNum((totals.agingCustomer ?? 0) + (totals.overnightCustomer ?? 0) + (totals.transferCustomer ?? 0) + (totals.dropCustomer ?? 0))}</b> ج.م
-              </span>
-            ) : null}
-            {cols.grand && totals.grand != null && (
-              <span className="ms-auto rounded-lg bg-primary/10 px-2.5 py-1 font-bold text-primary tnum" title="الإجمالي النقلة = نولون العميل + التعتيق + المبيت + التحويلة + الدروب">
-                الإجمالي النقلة: {fmtNum(totals.grand)} ج.م
-              </span>
-            )}
           </div>
         </div>
       )}
@@ -644,12 +689,24 @@ export function ShipmentsModule() {
                       <div className="text-xs font-bold tnum num-ltr">{fmtNum(s.totalSuppliers ?? 0)} ج.م</div>
                     </div>
                   )}
-                  {/* إجمالي النقلة لهذا الصف — نولون العميل + بنود العميل (إيراد) */}
+                  {/* إجمالي العميل لهذا الصف — نولون العميل + بنود العميل (إيراد) */}
                   {cols.grand && (
                     <div className="min-w-0">
-                      <div className="text-[10px] text-muted-foreground/70">الإجمالي</div>
+                      <div className="text-[10px] text-muted-foreground/70">إجمالي العميل</div>
                       <div className="text-xs font-bold tnum num-ltr text-primary">
                         {fmtNum(s.grand ?? ((Number(s.freightTotal ?? s.freightCost ?? 0) || 0) + (Number(s.agingCustomer ?? 0) || 0) + (Number(s.overnightCustomer ?? 0) || 0) + (Number(s.transferCustomer ?? 0) || 0) + (Number(s.dropCustomer ?? 0) || 0)))} ج.م
+                      </div>
+                    </div>
+                  )}
+                  {/* إجمالي المقاول لهذا الصف — نولون المقاول + بنود المقاول (تكلفة) */}
+                  {cols.suppliers && (
+                    <div className="min-w-0">
+                      <div className="text-[10px] text-muted-foreground/70">إجمالي المقاول</div>
+                      <div className="text-xs font-bold tnum num-ltr">
+                        {(() => {
+                          const conTotal = (Number(s.totalSuppliers ?? 0) || 0) + (Number(s.aging ?? 0) || 0) + (Number(s.overnight ?? 0) || 0) + (Number(s.transfer ?? 0) || 0) + (Number(s.drop ?? 0) || 0)
+                          return conTotal > 0 ? `${fmtNum(conTotal)} ج.م` : '-'
+                        })()}
                       </div>
                     </div>
                   )}
@@ -723,8 +780,10 @@ export function ShipmentsModule() {
                 {cols.freight && <th scope="col" className="font-medium px-4 py-3 text-left w-24">نولون العميل</th>}
                 {cols.suppliers && <th scope="col" className="font-medium px-4 py-3 text-left w-24">نولون المقاول</th>}
                 {cols.margin && <th scope="col" className="font-medium px-4 py-3 text-left w-24">هامش الربح</th>}
-                {/* إجمالي النقلة لكل صف — نولون العميل + بنود النقلة الإضافية */}
-                {cols.grand && <th className="font-semibold px-4 py-3 text-left w-26 text-primary">الإجمالي النقلة</th>}
+                {/* إجمالي العميل لكل صف — نولون العميل + بنود العميل الإضافية */}
+                {cols.grand && <th className="font-semibold px-4 py-3 text-left w-26 text-primary" title="إجمالي العميل = نولون العميل + بنود العميل">إجمالي العميل</th>}
+                {/* إجمالي المقاول لكل صف — نولون المقاول + بنود المقاول الإضافية */}
+                {cols.suppliers && <th className="font-semibold px-4 py-3 text-left w-26 text-foreground" title="إجمالي المقاول = نولون المقاول + بنود المقاول">إجمالي المقاول</th>}
                 {cols.actions && <th scope="col" className="font-medium px-4 py-3 text-center w-24 print:hidden">إجراءات</th>}
               </tr>
             </thead>
@@ -860,8 +919,20 @@ export function ShipmentsModule() {
                         </td>
                       )}
                       {cols.grand && (
-                        <td className="px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap text-primary" onClick={() => setSelected(s.id)} title="إجمالي النقلة: نولون العميل + التعتيق + المبيت + التحويلة + الدروب">
+                        <td className="px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap text-primary" onClick={() => setSelected(s.id)} title="إجمالي العميل = نولون العميل + بنود العميل (تعتيق + مبيت + تحويلة + دروب)">
                           <span className="num-ltr">{fmtNum(s.grand ?? rowTotal)}</span>
+                        </td>
+                      )}
+                      {cols.suppliers && (
+                        <td className="px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap text-foreground" onClick={() => setSelected(s.id)} title="إجمالي المقاول = نولون المقاول + بنود المقاول (تعتيق + مبيت + تحويلة + دروب)">
+                          {(() => {
+                            const conTotal = (Number(s.totalSuppliers ?? 0) || 0)
+                              + (Number(s.aging ?? 0) || 0)
+                              + (Number(s.overnight ?? 0) || 0)
+                              + (Number(s.transfer ?? 0) || 0)
+                              + (Number(s.drop ?? 0) || 0)
+                            return <span className="num-ltr">{conTotal > 0 ? fmtNum(conTotal) : '-'}</span>
+                          })()}
                         </td>
                       )}
                       {cols.actions && (
@@ -958,10 +1029,10 @@ export function ShipmentsModule() {
         </CardContent></Card>
       )}
 
-      {/* Mobile: totals card (الإجمالي النقلة) */}
+      {/* Mobile: totals card (إجمالي العميل + المقاول) */}
       {totals && data && data.items.length > 0 && (
         <div className="md:hidden rounded-2xl border border-border bg-muted/40 elev-sm p-3 print:hidden">
-          <div className="text-xs font-bold text-foreground mb-2">الإجمالي النقلة — لـ {fmtNum(totals.shipments)} شحنة</div>
+          <div className="text-xs font-bold text-foreground mb-2">الإجماليات — لـ {fmtNum(totals.shipments)} شحنة</div>
           <div className="grid grid-cols-3 gap-2 text-center">
             {cols.pieces && (
               <div className="rounded-lg bg-card px-2 py-1.5 border border-border/60">
@@ -971,32 +1042,50 @@ export function ShipmentsModule() {
             )}
             {cols.aging && (
               <div className="rounded-lg bg-card px-2 py-1.5 border border-border/60">
-                <div className="text-[10px] text-muted-foreground">تعتيق</div>
+                <div className="text-[10px] text-muted-foreground">تعتيق المقاول</div>
                 <div className="text-xs font-bold tnum num-ltr">{fmtNum(totals.aging ?? 0)}</div>
               </div>
             )}
             {cols.overnight && (
               <div className="rounded-lg bg-card px-2 py-1.5 border border-border/60">
-                <div className="text-[10px] text-muted-foreground">مبيت</div>
+                <div className="text-[10px] text-muted-foreground">مبيت المقاول</div>
                 <div className="text-xs font-bold tnum num-ltr">{fmtNum(totals.overnight ?? 0)}</div>
               </div>
             )}
             {cols.transfer && (
               <div className="rounded-lg bg-card px-2 py-1.5 border border-border/60">
-                <div className="text-[10px] text-muted-foreground">تحويلة</div>
+                <div className="text-[10px] text-muted-foreground">تحويلة المقاول</div>
                 <div className="text-xs font-bold tnum num-ltr">{fmtNum(totals.transfer ?? 0)}</div>
               </div>
             )}
             {cols.drop && (
               <div className="rounded-lg bg-card px-2 py-1.5 border border-border/60">
-                <div className="text-[10px] text-muted-foreground">دروب</div>
+                <div className="text-[10px] text-muted-foreground">دروب المقاول</div>
                 <div className="text-xs font-bold tnum num-ltr">{fmtNum(totals.drop ?? 0)}</div>
+              </div>
+            )}
+            {cols.customerExtras && (
+              <div className="rounded-lg bg-card px-2 py-1.5 border border-border/60">
+                <div className="text-[10px] text-muted-foreground">بنود العميل</div>
+                <div className="text-xs font-bold tnum num-ltr text-primary">{fmtNum((totals.agingCustomer ?? 0) + (totals.overnightCustomer ?? 0) + (totals.transferCustomer ?? 0) + (totals.dropCustomer ?? 0))}</div>
               </div>
             )}
             {cols.grand && totals.grand != null && (
               <div className="rounded-lg bg-primary/10 px-2 py-1.5 border border-primary/30">
-                <div className="text-[10px] text-primary/80">الإجمالي النقلة</div>
+                <div className="text-[10px] text-primary/80">إجمالي العميل</div>
                 <div className="text-xs font-bold text-primary tnum num-ltr">{fmtNum(totals.grand)} ج.م</div>
+              </div>
+            )}
+            {cols.suppliers && totals.contractorTotal != null && (
+              <div className="rounded-lg bg-muted px-2 py-1.5 border border-border/60">
+                <div className="text-[10px] text-muted-foreground">إجمالي المقاول</div>
+                <div className="text-xs font-bold text-foreground tnum num-ltr">{fmtNum(totals.contractorTotal)} ج.م</div>
+              </div>
+            )}
+            {cols.grand && cols.suppliers && totals.tripMargin != null && (
+              <div className={cn('rounded-lg px-2 py-1.5 border', (totals.tripMargin ?? 0) >= 0 ? 'bg-emerald-50 border-emerald-300 dark:bg-emerald-950/30 dark:border-emerald-900/50' : 'bg-rose-50 border-rose-300 dark:bg-rose-950/30 dark:border-rose-900/50')}>
+                <div className="text-[10px] text-muted-foreground">صافي المكسب</div>
+                <div className={cn('text-xs font-bold tnum num-ltr', (totals.tripMargin ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400')}>{fmtNum(totals.tripMargin)} ج.م</div>
               </div>
             )}
           </div>
