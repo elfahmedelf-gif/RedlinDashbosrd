@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils'
 import { useAuth, useCanExtras, useCanPrices, useShipmentCols } from '../auth-provider'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import { bus, BUS_EVENTS, consumeIntent } from '@/lib/bus'
+import { CustomerCombobox } from '../customer-combobox'
 // كتالوج آلة حالات الشحنة الصارمة — مصدر واحد للخادم والواجهة
 import {
   SHIPMENT_STATUSES,
@@ -54,6 +55,7 @@ interface Shipment {
   aging: number | null; overnight: number | null; returns: number | null; transfer: number | null; drop: number | null;
   // بنود العميل (إيراد) — تسعير مزدوج
   agingCustomer: number | null; overnightCustomer: number | null; transferCustomer: number | null; dropCustomer: number | null;
+  commission: number | null; commissionCustomer: number | null;
   status: string; collectionStatus: string;
   // محسوبة على الخادم (مُبوَّبة وفق صلاحيات الأعمدة) — تعاد للصف حتى لو خُفيت حقولها الأصلية
   margin?: number | null; grand?: number | null; contractorTotal?: number | null; tripMargin?: number | null;
@@ -66,8 +68,8 @@ interface ShipmentsTotals {
   shipments: number; pieces: number;
   notLoaded: number; loaded: number; stopped: number;
   mabeit: number; taateeq: number; postponed: number; returned: number; delivered: number;
-  aging: number | null; overnight: number | null; transfer: number | null; drop: number | null;
-  agingCustomer: number | null; overnightCustomer: number | null; transferCustomer: number | null; dropCustomer: number | null;
+  aging: number | null; overnight: number | null; transfer: number | null; drop: number | null; commission: number | null;
+  agingCustomer: number | null; overnightCustomer: number | null; transferCustomer: number | null; dropCustomer: number | null; commissionCustomer: number | null;
   freight: number | null; suppliers: number | null; margin: number | null; grand: number | null;
   contractorTotal: number | null; tripMargin: number | null;
 }
@@ -83,6 +85,7 @@ const SHIPMENT_EDIT_NUM_FIELDS = [
   'freightCost', 'freightTotal', 'totalSuppliers', 'salePrice', 'customerPay',
   'aging', 'overnight', 'returns', 'transfer', 'other', 'drop',
   'agingCustomer', 'overnightCustomer', 'transferCustomer', 'dropCustomer',
+  'commission', 'commissionCustomer',
   'ton15', 'ton3', 'm6', 'truckCount', 'policyQty',
 ] as const
 // الحقول التشغيلية (كميات لا مبالغ) — متاحة لكل من يملك صلاحية التعديل بغضّ النظر عن صلاحية الأسعار
@@ -96,6 +99,7 @@ const NUM_FIELD_LABELS: Record<string, string> = {
   returns: 'مرتجعات', transfer: 'تحويلة', other: 'أخرى', drop: 'دروب',
   agingCustomer: 'تعتيق العميل', overnightCustomer: 'مبيت العميل',
   transferCustomer: 'تحويلة العميل', dropCustomer: 'دروب العميل',
+  commission: 'عمولة المقاول', commissionCustomer: 'عمولة العميل',
   ton15: 'شاحنات 1.5 طن', ton3: 'شاحنات 3 طن', m6: 'شاحنات 6 متر',
   truckCount: 'عدد الشاحنات', policyQty: 'عدد القطع',
 }
@@ -128,6 +132,7 @@ function emptyCreateForm(): any {
     freightCost: '', freightTotal: '', totalSuppliers: '', notes: '',
     salePrice: '', customerPay: '', aging: '', overnight: '', returns: '', transfer: '', other: '', drop: '',
     agingCustomer: '', overnightCustomer: '', transferCustomer: '', dropCustomer: '',
+    commission: '', commissionCustomer: '',
     policyQty: '',
   }
 }
@@ -487,9 +492,10 @@ export function ShipmentsModule() {
                 {cols.customerExtras && <div className="flex items-center justify-between"><span className="text-muted-foreground">مبيت العميل</span><b className="num-ltr">{fmtNum(totals.overnightCustomer ?? 0)}</b></div>}
                 {cols.customerExtras && <div className="flex items-center justify-between"><span className="text-muted-foreground">تحويلة العميل</span><b className="num-ltr">{fmtNum(totals.transferCustomer ?? 0)}</b></div>}
                 {cols.customerExtras && <div className="flex items-center justify-between"><span className="text-muted-foreground">دروب العميل</span><b className="num-ltr">{fmtNum(totals.dropCustomer ?? 0)}</b></div>}
+                {cols.customerExtras && <div className="flex items-center justify-between"><span className="text-muted-foreground">عمولة العميل</span><b className="num-ltr">{fmtNum(totals.commissionCustomer ?? 0)}</b></div>}
               </div>
               <div className="border-t border-primary/20 pt-1.5 text-[10px] text-muted-foreground">
-                نولون العميل + بنود العميل الإضافية (تعتيق + مبيت + تحويلة + دروب)
+                نولون العميل + بنود العميل الإضافية (تعتيق + مبيت + تحويلة + دروب + عمولة)
               </div>
             </div>
           )}
@@ -509,9 +515,10 @@ export function ShipmentsModule() {
                 {cols.overnight && <div className="flex items-center justify-between"><span className="text-muted-foreground">مبيت المقاول</span><b className="num-ltr">{fmtNum(totals.overnight ?? 0)}</b></div>}
                 {cols.transfer && <div className="flex items-center justify-between"><span className="text-muted-foreground">تحويلة المقاول</span><b className="num-ltr">{fmtNum(totals.transfer ?? 0)}</b></div>}
                 {cols.drop && <div className="flex items-center justify-between"><span className="text-muted-foreground">دروب المقاول</span><b className="num-ltr">{fmtNum(totals.drop ?? 0)}</b></div>}
+                {cols.drop && <div className="flex items-center justify-between"><span className="text-muted-foreground">عمولة المقاول</span><b className="num-ltr">{fmtNum(totals.commission ?? 0)}</b></div>}
               </div>
               <div className="border-t border-muted-foreground/20 pt-1.5 text-[10px] text-muted-foreground">
-                نولون المقاول + بنود المقاول الإضافية (تعتيق + مبيت + تحويلة + دروب)
+                نولون المقاول + بنود المقاول الإضافية (تعتيق + مبيت + تحويلة + دروب + عمولة)
               </div>
             </div>
           )}
@@ -704,7 +711,7 @@ export function ShipmentsModule() {
                       <div className="text-[10px] text-muted-foreground/70">إجمالي المقاول</div>
                       <div className="text-xs font-bold tnum num-ltr">
                         {(() => {
-                          const conTotal = (Number(s.totalSuppliers ?? 0) || 0) + (Number(s.aging ?? 0) || 0) + (Number(s.overnight ?? 0) || 0) + (Number(s.transfer ?? 0) || 0) + (Number(s.drop ?? 0) || 0)
+                          const conTotal = s.contractorTotal ?? ((Number(s.totalSuppliers ?? 0) || 0) + (Number(s.aging ?? 0) || 0) + (Number(s.overnight ?? 0) || 0) + (Number(s.transfer ?? 0) || 0) + (Number(s.drop ?? 0) || 0) + (Number(s.commission ?? 0) || 0))
                           return conTotal > 0 ? `${fmtNum(conTotal)} ج.م` : '-'
                         })()}
                       </div>
@@ -799,15 +806,17 @@ export function ShipmentsModule() {
                     : s.loadType === '3TON' ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300'
                     : 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
                   const sMeta = STATUS_LABEL[s.status] || { label: shipmentStatusLabel(s.status), tone: shipmentStatusDef(s.status)?.tone || '' }
-                  // الهامش والإجمالي النقلة من الخادم (s.margin/s.grand) — يظلان صحيحين
-                  // حتى لو خُفي عمود نولون العميل/المقاول (الخادم يفرّغ القيم لكن يرسل المحسوب)
-                  const margin = s.margin ?? ((s.freightTotal ?? 0) - (s.totalSuppliers ?? 0))
-                  // إجمالي النقلة لهذا الصف فقط — نولون العميل + التعتيق + المبيت + التحويلة + الدروب
+                  // هامش الربح الصحيح = إجمالي العميل − إجمالي المقاول (شامل البنود والعمولة)
+                  // لو سالب → خسارة (يظهر أحمر بعلامة السالب تلقائيًا من fmtNum)
+                  const tripMargin = s.tripMargin ?? (((s.grand ?? 0) || ((Number(s.freightTotal ?? s.freightCost ?? 0) || 0) + (Number(s.agingCustomer ?? 0) || 0) + (Number(s.overnightCustomer ?? 0) || 0) + (Number(s.transferCustomer ?? 0) || 0) + (Number(s.dropCustomer ?? 0) || 0) + (Number(s.commissionCustomer ?? 0) || 0)))
+                    - ((Number(s.totalSuppliers ?? 0) || 0) + (Number(s.aging ?? 0) || 0) + (Number(s.overnight ?? 0) || 0) + (Number(s.transfer ?? 0) || 0) + (Number(s.drop ?? 0) || 0) + (Number(s.commission ?? 0) || 0)))
+                  // إجمالي النقلة لهذا الصف فقط — نولون العميل + بنود العميل (للعرض الاحتياطي)
                   const rowTotal = (Number(s.freightTotal ?? s.freightCost ?? 0) || 0)
-                    + (Number(s.aging ?? 0) || 0)
-                    + (Number(s.overnight ?? 0) || 0)
-                    + (Number(s.transfer ?? 0) || 0)
-                    + (Number(s.drop ?? 0) || 0)
+                    + (Number(s.agingCustomer ?? 0) || 0)
+                    + (Number(s.overnightCustomer ?? 0) || 0)
+                    + (Number(s.transferCustomer ?? 0) || 0)
+                    + (Number(s.dropCustomer ?? 0) || 0)
+                    + (Number(s.commissionCustomer ?? 0) || 0)
                   const isSel = selectedIds.has(s.id)
                   return (
                     <tr key={s.id} className={cn('border-t border-border hover:bg-muted/40', i % 2 ? 'bg-card' : 'bg-muted/15', isSel && 'bg-primary/10')}>
@@ -914,8 +923,8 @@ export function ShipmentsModule() {
                         </td>
                       )}
                       {cols.margin && (
-                        <td className={cn('px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap', margin >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400')}>
-                          <span className="num-ltr">{fmtNum(margin)}</span>
+                        <td className={cn('px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap', tripMargin >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400')} title="هامش الربح = إجمالي العميل − إجمالي المقاول">
+                          <span className="num-ltr">{fmtNum(tripMargin)}</span>
                         </td>
                       )}
                       {cols.grand && (
@@ -924,13 +933,14 @@ export function ShipmentsModule() {
                         </td>
                       )}
                       {cols.suppliers && (
-                        <td className="px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap text-foreground" onClick={() => setSelected(s.id)} title="إجمالي المقاول = نولون المقاول + بنود المقاول (تعتيق + مبيت + تحويلة + دروب)">
+                        <td className="px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap text-foreground" onClick={() => setSelected(s.id)} title="إجمالي المقاول = نولون المقاول + بنود المقاول (تعتيق + مبيت + تحويلة + دروب + عمولة)">
                           {(() => {
-                            const conTotal = (Number(s.totalSuppliers ?? 0) || 0)
+                            const conTotal = s.contractorTotal ?? ((Number(s.totalSuppliers ?? 0) || 0)
                               + (Number(s.aging ?? 0) || 0)
                               + (Number(s.overnight ?? 0) || 0)
                               + (Number(s.transfer ?? 0) || 0)
                               + (Number(s.drop ?? 0) || 0)
+                              + (Number(s.commission ?? 0) || 0))
                             return <span className="num-ltr">{conTotal > 0 ? fmtNum(conTotal) : '-'}</span>
                           })()}
                         </td>
@@ -1285,13 +1295,16 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
           </div>
           <div className="sm:col-span-2">
             <label className="text-xs font-medium">العميل / المستلم *</label>
-            <Select value={v.customerId} onValueChange={(val) => setV({ ...v, customerId: val === '__' ? '' : val, recipientName: val === '__' ? '' : (parties?.items.find(p => p.id === val)?.name || '') })}>
-              <SelectTrigger><SelectValue placeholder="اختر عميلاً..." /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__">— بدون —</SelectItem>
-                {(parties?.items ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <CustomerCombobox
+              items={parties?.items ?? []}
+              value={v.customerId}
+              selectedName={v.customerId ? parties?.items.find((p: any) => p.id === v.customerId)?.name : v.recipientName}
+              onSelect={(id, name) => setV({ ...v, customerId: id, recipientName: name })}
+              onClear={() => setV({ ...v, customerId: '', recipientName: '' })}
+              placeholder="اكتب اسم العميل أو اختر من القائمة — Enter لإضافة جديد"
+              resetKey={open ? 'open' : 'closed'}
+            />
+            <div className="text-[10px] text-muted-foreground mt-1">لو الاسم جديد، اكتبه واضغط Enter — هيتسجل كعميل تلقائيًا</div>
           </div>
           <div>
             <label className="text-xs font-medium">الوجهة (المدينة)</label>
@@ -1480,10 +1493,11 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
                     { customer: 'overnightCustomer', contractor: 'overnight', label: 'مبيت' },
                     { customer: 'transferCustomer', contractor: 'transfer', label: 'تحويلة' },
                     { customer: 'dropCustomer', contractor: 'drop', label: 'دروب' },
+                    { customer: 'commissionCustomer', contractor: 'commission', label: 'عمولة' },
                   ] as const
                   const fieldKey = (r: typeof rows[number]) => extrasSide === 'customer' ? r.customer : r.contractor
                   return (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                       {rows.map((r) => (
                         <div key={r.label} className="space-y-1">
                           <label className="text-[11px] font-semibold text-center block">{r.label}</label>
@@ -1501,8 +1515,8 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
                 })()}
                 {(() => {
                   const n = (k: string) => Number((v as any)[k] ?? 0) || 0
-                  const custExtras = n('agingCustomer') + n('overnightCustomer') + n('transferCustomer') + n('dropCustomer')
-                  const conExtras = n('aging') + n('overnight') + n('transfer') + n('drop')
+                  const custExtras = n('agingCustomer') + n('overnightCustomer') + n('transferCustomer') + n('dropCustomer') + n('commissionCustomer')
+                  const conExtras = n('aging') + n('overnight') + n('transfer') + n('drop') + n('commission')
                   if (!custExtras && !conExtras) return null
                   const profit = Math.round((custExtras - conExtras) * 100) / 100
                   return (
@@ -1674,7 +1688,9 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
   )
   const sMeta = STATUS_LOOKUP[shipment.status] || { label: shipment.status, tone: '' }
   const cMeta = COLLECTION_LOOKUP[shipment.collectionStatus] || { label: shipment.collectionStatus, tone: '' }
-  const margin = shipment.margin ?? ((Number(shipment.freightTotal ?? 0)) - (Number(shipment.totalSuppliers ?? 0)))
+  // هامش الربح الصحيح = إجمالي العميل − إجمالي المقاول (شامل البنود والعمولة) — يظهر سالب أحمر لو خسارة
+  const tripMargin = shipment.tripMargin ?? (((shipment.grand ?? 0) || ((Number(shipment.freightTotal ?? shipment.freightCost ?? 0) || 0) + (Number(shipment.agingCustomer ?? 0) || 0) + (Number(shipment.overnightCustomer ?? 0) || 0) + (Number(shipment.transferCustomer ?? 0) || 0) + (Number(shipment.dropCustomer ?? 0) || 0) + (Number(shipment.commissionCustomer ?? 0) || 0)))
+    - ((Number(shipment.totalSuppliers ?? 0) || 0) + (Number(shipment.aging ?? 0) || 0) + (Number(shipment.overnight ?? 0) || 0) + (Number(shipment.transfer ?? 0) || 0) + (Number(shipment.drop ?? 0) || 0) + (Number(shipment.commission ?? 0) || 0)))
   // تحقق فوري لمبالغ تسوية COD — منع الإرسال بمبالغ غير صالحة برسالة واضحة قبل الخادم
   // (الخادم يرفض صفر/سالب — كان المستخدم يكتشف ذلك بعد الحفظ فقط)
   const codCustomerNum = Number(codCustomerAmount)
@@ -1791,6 +1807,7 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
         transfer: shipment.transfer ?? '', other: shipment.other ?? '', drop: shipment.drop ?? '',
         agingCustomer: shipment.agingCustomer ?? '', overnightCustomer: shipment.overnightCustomer ?? '',
         transferCustomer: shipment.transferCustomer ?? '', dropCustomer: shipment.dropCustomer ?? '',
+        commission: shipment.commission ?? '', commissionCustomer: shipment.commissionCustomer ?? '',
         ton15: shipment.ton15 ?? '', ton3: shipment.ton3 ?? '', m6: shipment.m6 ?? '',
       } : {}),
     })
@@ -1908,9 +1925,9 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
             )}
             {cols.margin && (
               <div>
-                <div className="text-xs text-muted-foreground">هامش الربح (صافي)</div>
-                <div className={cn('text-lg font-bold tnum num-ltr', margin >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400')}>
-                  {fmtNum(margin)} ج.م
+                <div className="text-xs text-muted-foreground">هامش الربح (إجمالي العميل − إجمالي المقاول)</div>
+                <div className={cn('text-lg font-bold tnum num-ltr', tripMargin >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400')}>
+                  {fmtNum(tripMargin)} ج.م
                 </div>
               </div>
             )}
@@ -1988,6 +2005,7 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                 {showReturns && <Row label="المرتجع" value={`${fmtNum(shipment.returns)} ج.م`} money />}
                 {showTransfer && <Row label="التحويلة (للمقاول)" value={`${fmtNum(shipment.transfer)} ج.م`} money />}
                 {showOtherDrop && <Row label="أخرى + دروب (للمقاول)" value={`${fmtNum((shipment.other ?? 0) + (shipment.drop ?? 0))} ج.م`} money />}
+                {canPrices && <Row label="عمولة المقاول" value={`${fmtNum(shipment.commission ?? 0)} ج.م`} money />}
                 {/* بنود العميل (إيراد) — تسعير مزدوج */}
                 {canPrices && (
                   <>
@@ -1997,13 +2015,14 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                       {<Row label="مبيت العميل" value={`${fmtNum(shipment.overnightCustomer ?? 0)} ج.م`} money />}
                       {<Row label="تحويلة العميل" value={`${fmtNum(shipment.transferCustomer ?? 0)} ج.م`} money />}
                       {<Row label="دروب العميل" value={`${fmtNum(shipment.dropCustomer ?? 0)} ج.م`} money />}
+                      {<Row label="عمولة العميل" value={`${fmtNum(shipment.commissionCustomer ?? 0)} ج.م`} money />}
                     </div>
                     {/* تجميع إجمالي العميل/المقاول/المكسب — من الخادم */}
                     <div className="mt-2 rounded-md border border-primary/20 bg-primary/5 p-2 space-y-1">
-                      <Row label="إجمالي العميل (نولون + بنود)" value={`${fmtNum(shipment.grand ?? 0)} ج.م`} money bold />
-                      {cols.suppliers && <Row label="إجمالي المقاول (نولون + بنود)" value={`${fmtNum(shipment.contractorTotal ?? 0)} ج.م`} money bold />}
+                      <Row label="إجمالي العميل (نولون + بنود + عمولة)" value={`${fmtNum(shipment.grand ?? 0)} ج.م`} money bold />
+                      {cols.suppliers && <Row label="إجمالي المقاول (نولون + بنود + عمولة)" value={`${fmtNum(shipment.contractorTotal ?? 0)} ج.م`} money bold />}
                       <div className="flex items-center justify-between pt-1 border-t border-primary/20">
-                        <span className="text-xs font-semibold">صافي مكسب النقلة</span>
+                        <span className="text-xs font-semibold">صافي مكسب النقلة (إجمالي العميل − إجمالي المقاول)</span>
                         <span className={`text-sm font-bold tnum num-ltr ${(shipment.tripMargin ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>{fmtNum(shipment.tripMargin ?? 0)} ج.م</span>
                       </div>
                     </div>
@@ -2181,13 +2200,15 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
               </div>
               <div>
                 <label className="text-xs font-medium">العميل</label>
-                <Select value={ev.customerId || '__'} onValueChange={(val) => setEv({ ...ev, customerId: val === '__' ? '' : val })}>
-                  <SelectTrigger><SelectValue placeholder="اختر عميلاً..." /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__">— بدون —</SelectItem>
-                    {(editParties?.items ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <CustomerCombobox
+                  items={editParties?.items ?? []}
+                  value={ev.customerId || ''}
+                  selectedName={ev.customerId ? editParties?.items.find((p: any) => p.id === ev.customerId)?.name : ev.recipientName}
+                  onSelect={(id, name) => setEv({ ...ev, customerId: id, recipientName: name })}
+                  onClear={() => setEv({ ...ev, customerId: '', recipientName: '' })}
+                  placeholder="اكتب اسم العميل أو اختر من القائمة"
+                  resetKey={editOpen ? 'edit-open' : 'edit-closed'}
+                />
               </div>
               <div>
                 <label className="text-xs font-medium">المقاول/الناقل</label>
@@ -2330,10 +2351,11 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                         { customer: 'overnightCustomer', contractor: 'overnight', label: 'مبيت' },
                         { customer: 'transferCustomer', contractor: 'transfer', label: 'تحويلة' },
                         { customer: 'dropCustomer', contractor: 'drop', label: 'دروب' },
+                        { customer: 'commissionCustomer', contractor: 'commission', label: 'عمولة' },
                       ] as const
                       const fieldKey = (r: typeof rows[number]) => editExtrasSide === 'customer' ? r.customer : r.contractor
                       return (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                           {rows.map((r) => (
                             <div key={r.label} className="space-y-1">
                               <label className="text-[11px] font-semibold text-center block">{r.label}</label>
@@ -2351,8 +2373,8 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                     })()}
                     {(() => {
                       const n = (k: string) => Number((ev as any)[k] ?? 0) || 0
-                      const custExtras = n('agingCustomer') + n('overnightCustomer') + n('transferCustomer') + n('dropCustomer')
-                      const conExtras = n('aging') + n('overnight') + n('transfer') + n('drop')
+                      const custExtras = n('agingCustomer') + n('overnightCustomer') + n('transferCustomer') + n('dropCustomer') + n('commissionCustomer')
+                      const conExtras = n('aging') + n('overnight') + n('transfer') + n('drop') + n('commission')
                       if (!custExtras && !conExtras) return null
                       const profit = Math.round((custExtras - conExtras) * 100) / 100
                       return (

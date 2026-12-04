@@ -167,6 +167,9 @@ model Shipment {
   overnightCustomer Float?
   transferCustomer  Float?
   dropCustomer       Float?
+  commissionCustomer Float?
+  // عمولة المقاول (تكلفة) — لم تُربط تلقائيًا بقيد ExtraCost (لا يوجد نوع "عمولة" في الكتالوج)
+  commission         Float?
   worker        String?
   contractorId  String?
   contractor    Party?   @relation("ContractorShipments", fields: [contractorId], references: [id])
