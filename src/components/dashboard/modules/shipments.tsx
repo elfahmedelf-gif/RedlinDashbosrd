@@ -46,8 +46,11 @@ interface Shipment {
   branchId: string | null; branch: PartyLite | null;
   recipientName: string | null; destination: string | null; destinationEn: string | null;
   routeCode: string | null; loadType: string | null;
-  // حقول شيت التوزيع اليومي: Ship Part + عدد الشاحنات + العامل
-  shipPart: string | null; truckCount: number | null; worker: string | null;
+  // حقول شيت التوزيع اليومي: Ship Part + العامل
+  shipPart: string | null; worker: string | null;
+  // مقاسات الشاحنات الديناميكية (مفاتيحها من lookup load_type)
+  truckSizes: Record<string, number> | null;
+  truckCount: number | null; ton15: number | null; ton3: number | null; m6: number | null;
   freightCost: number | null; freightTotal: number | null; salePrice: number | null;
   customerPay: number | null; totalSuppliers: number | null;
   aging: number | null; overnight: number | null; returns: number | null; transfer: number | null; drop: number | null;
@@ -59,7 +62,6 @@ interface Shipment {
   // قاعدة «بتقف تاني يوم» — يحسبها الخادم لكل صف (تاريخ أقدم من اليوم ولم تُحمّل)
   stopped?: boolean;
   date: string | null; date2: string | null; notes: string | null;
-  ton15: number | null; ton3: number | null; m6: number | null;
 }
 
 interface ShipmentsTotals {
@@ -83,10 +85,10 @@ const SHIPMENT_EDIT_NUM_FIELDS = [
   'freightCost', 'freightTotal', 'totalSuppliers', 'salePrice', 'customerPay',
   'aging', 'overnight', 'returns', 'transfer', 'other', 'drop',
   'agingCustomer', 'overnightCustomer', 'transferCustomer', 'dropCustomer',
-  'ton15', 'ton3', 'm6', 'truckCount', 'policyQty',
+  'policyQty',
 ] as const
 // الحقول التشغيلية (كميات لا مبالغ) — متاحة لكل من يملك صلاحية التعديل بغضّ النظر عن صلاحية الأسعار
-const SHIPMENT_EDIT_COUNT_FIELDS = ['policyQty', 'truckCount'] as const
+const SHIPMENT_EDIT_COUNT_FIELDS = ['policyQty'] as const
 
 // خريطة أسماء عربية للحقول الرقمية — تُستخدم في رسائل التحقق بدل المفاتيح الإنجليزية
 // (كانت الرسالة تظهر مثل «القيمة في «ton15»» — غير مفهومة للمستخدم)
@@ -124,7 +126,8 @@ function emptyCreateForm(): any {
   return {
     deliveryNumber: '', recipientName: '', destination: '', destinationEn: '', loadType: '', customerId: '', contractorId: '',
     branchId: '', warehouseId: '', date: localDateStr(), shipPart: '', worker: '',
-    truckCount: '', ton15: '', ton3: '', m6: '',
+    // مقاسات الشاحنات ديناميكية من جدول lookup (load_type) — { "1.5TON": 2, "3TON": 1, ... }
+    truckSizes: {} as Record<string, number>,
     freightCost: '', freightTotal: '', totalSuppliers: '', notes: '',
     salePrice: '', customerPay: '', aging: '', overnight: '', returns: '', transfer: '', other: '', drop: '',
     agingCustomer: '', overnightCustomer: '', transferCustomer: '', dropCustomer: '',
@@ -1440,24 +1443,43 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
             <label className="text-xs font-medium">عدد القطع</label>
             <Input type="number" value={v.policyQty} onChange={(e) => setV({ ...v, policyQty: e.target.value })} placeholder="0" />
           </div>
-          {/* عدد الشاحنات — عمود Truck + توزيع المقاسات في شيت التوزيع اليومي */}
-          <div>
-            <label className="text-xs font-medium">عدد الشاحنات</label>
-            <Input type="number" value={v.truckCount} onChange={(e) => setV({ ...v, truckCount: e.target.value })} placeholder="" className="tnum" />
-            <div className="text-[10px] text-muted-foreground mt-1">عمود Truck بالشيت — يُجمع تلقائيًا مع المقاسات إن تُرك فارغًا</div>
-          </div>
-          <div>
-            <label className="text-xs font-medium">شاحنات 1.5 طن</label>
-            <Input type="number" value={v.ton15} onChange={(e) => setV({ ...v, ton15: e.target.value })} placeholder="" className="tnum" />
-          </div>
-          <div>
-            <label className="text-xs font-medium">شاحنات 3 طن</label>
-            <Input type="number" value={v.ton3} onChange={(e) => setV({ ...v, ton3: e.target.value })} placeholder="" className="tnum" />
-          </div>
-          <div>
-            <label className="text-xs font-medium">شاحنات 6 متر</label>
-            <Input type="number" value={v.m6} onChange={(e) => setV({ ...v, m6: e.target.value })} placeholder="" className="tnum" />
-          </div>
+          {/* مقاسات الشاحنات الديناميكية — حقل لكل مقاس نشط في جدول lookup (load_type).
+              الأدمن يضيف/يشيل مقاسات من شاشة القوائم فتظهر/تختفي هنا تلقائيًا. */}
+          {LOAD_TYPE_OPTIONS.length > 0 && (
+            <div className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                  <Truck className="size-4" />
+                  مقاسات الشاحنات
+                </div>
+                {(() => {
+                  const sum = Object.values(v.truckSizes ?? {}).reduce<number>((a, b) => a + (Number(b) || 0), 0)
+                  return sum > 0 ? (
+                    <div className="text-[11px] text-muted-foreground">
+                      إجمالي الشاحنات: <b className="text-primary tnum num-ltr">{fmtNum(sum)}</b>
+                    </div>
+                  ) : null
+                })()}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                {LOAD_TYPE_OPTIONS.map((o) => (
+                  <div key={o.value} className="space-y-1">
+                    <label className="text-[11px] font-medium">{o.label}</label>
+                    <Input
+                      type="number"
+                      value={(v.truckSizes as Record<string, number>)?.[o.value] ?? ''}
+                      onChange={(e) => setV({ ...v, truckSizes: { ...(v.truckSizes ?? {}), [o.value]: e.target.value } })}
+                      placeholder=""
+                      className="tnum h-9"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="text-[10px] text-muted-foreground">
+                تتحدّد المقاسات من شاشة «القوائم المنسدلة ← أنواع الحمولة» — ضف أو احذف مقاسًا فيتحديث هذا النموذج تلقائيًا.
+              </div>
+            </div>
+          )}
           <div className="sm:col-span-2">
             <label className="text-xs font-medium">ملاحظات</label>
             <Textarea value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} rows={2} />
@@ -1694,7 +1716,9 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
       branchId: shipment.branchId ?? '', warehouseId: shipment.warehouseId ?? '', notes: shipment.notes ?? '',
       vehicleNo: shipment.vehicleNo ?? '', shipToParty: shipment.shipToParty ?? '',
       shipPart: shipment.shipPart ?? '', worker: shipment.worker ?? '',
-      policyQty: shipment.policyQty ?? '', truckCount: shipment.truckCount ?? '',
+      policyQty: shipment.policyQty ?? '',
+      // مقاسات الشاحنات الديناميكية من lookup (load_type) — { "1.5TON": 2, ... }
+      truckSizes: (shipment.truckSizes as Record<string, number> | null) ?? {},
       ...(canPrices ? {
         freightCost: shipment.freightCost ?? '', freightTotal: shipment.freightTotal ?? '', totalSuppliers: shipment.totalSuppliers ?? '',
         salePrice: shipment.salePrice ?? '', customerPay: shipment.customerPay ?? '',
@@ -1702,7 +1726,6 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
         transfer: shipment.transfer ?? '', other: shipment.other ?? '', drop: shipment.drop ?? '',
         agingCustomer: shipment.agingCustomer ?? '', overnightCustomer: shipment.overnightCustomer ?? '',
         transferCustomer: shipment.transferCustomer ?? '', dropCustomer: shipment.dropCustomer ?? '',
-        ton15: shipment.ton15 ?? '', ton3: shipment.ton3 ?? '', m6: shipment.m6 ?? '',
       } : {}),
     })
     setEditErr('')
@@ -1723,6 +1746,8 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
         if (!canPrices && !(SHIPMENT_EDIT_COUNT_FIELDS as readonly string[]).includes(k)) continue
         payload[k] = ev[k] ?? ''
       }
+      // مقاسات الشاحنات الديناميكية — تُرسل دائمًا (كمية تشغيلية لا مال)
+      payload.truckSizes = ev.truckSizes ?? {}
       // 409: حماية الخادم للمبالغ على الشحنات المحصّلة/المرحّلة قيدها — رسالة الخادم عربية
       await apiPatch(`/api/shipments/${id}`, payload)
       toast({ title: 'تم حفظ التعديلات بنجاح' })
@@ -1852,11 +1877,23 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
             <Row label="نوع الحمولة" value={shipment.loadType || '-'} />
             <Row label="رقم السيارة" value={shipment.vehicleNo || '-'} ltr />
             <Row label="الكمية (سياسات)" value={fmtNum(shipment.policyQty)} />
-            <Row
-              label="عدد الشاحنات"
-              value={fmtNum(shipment.truckCount ?? (((shipment.ton15 ?? 0) + (shipment.ton3 ?? 0) + (shipment.m6 ?? 0)) || null))}
-            />
-            <Row label="توزيع المقاسات (1.5ط / 3ط / 6م)" value={`${fmtNum(shipment.ton15)} / ${fmtNum(shipment.ton3)} / ${fmtNum(shipment.m6)}`} />
+            {(() => {
+              // مقاسات الشاحنات الديناميكية — من truckSizes JSON، fallback للأعمدة الثابتة القديمة
+              const ts = (shipment.truckSizes as Record<string, number> | null) ?? null
+              const labelOf = (key: string) => editLoadTypes.find((i) => i.key === key)?.label ?? key
+              const entries = ts ? Object.entries(ts).filter(([, n]) => Number(n) > 0) : []
+              const total = entries.reduce((a, [, n]) => a + (Number(n) || 0), 0)
+                || ((Number(shipment.ton15 ?? 0) || 0) + (Number(shipment.ton3 ?? 0) || 0) + (Number(shipment.m6 ?? 0) || 0))
+              const breakdown = entries.length
+                ? entries.map(([k, n]) => `${labelOf(k)}: ${fmtNum(Number(n))}`).join('، ')
+                : [shipment.ton15 ? `1.5ط: ${fmtNum(shipment.ton15)}` : null, shipment.ton3 ? `3ط: ${fmtNum(shipment.ton3)}` : null, shipment.m6 ? `6م: ${fmtNum(shipment.m6)}` : null].filter(Boolean).join('، ')
+              return (
+                <>
+                  <Row label="عدد الشاحنات" value={total > 0 ? fmtNum(total) : '-'} />
+                  {breakdown ? <Row label="توزيع المقاسات" value={breakdown} /> : null}
+                </>
+              )
+            })()}
           </CardContent>
         </Card>
       </div>
@@ -2135,26 +2172,42 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                 <label className="text-xs font-medium">عدد القطع</label>
                 <Input type="number" value={ev.policyQty ?? ''} onChange={(e) => setEv({ ...ev, policyQty: e.target.value })} placeholder="0" />
               </div>
-              <div>
-                <label className="text-xs font-medium">عدد الشاحنات</label>
-                <Input type="number" value={ev.truckCount ?? ''} onChange={(e) => setEv({ ...ev, truckCount: e.target.value })} placeholder="" className="tnum" />
-              </div>
-              {/* توزيع المقاسات — يُعرض/يُحفظ لمن يملك صلاحية الأسعار (الخادم يخفيها عن غيرهم) */}
-              {canPrices && (
-                <>
-                  <div>
-                    <label className="text-xs font-medium">شاحنات 1.5 طن</label>
-                    <Input type="number" value={ev.ton15 ?? ''} onChange={(e) => setEv({ ...ev, ton15: e.target.value })} placeholder="" className="tnum" />
+              {/* مقاسات الشاحنات الديناميكية — حقل لكل مقاس نشط في lookup (load_type).
+                  متاحة لكل من يملك صلاحية التعديل (كمية تشغيلية لا مال). */}
+              {editLoadTypes.length > 0 && (
+                <div className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                      <Truck className="size-4" />
+                      مقاسات الشاحنات
+                    </div>
+                    {(() => {
+                      const sum = Object.values(ev?.truckSizes ?? {}).reduce<number>((a, b) => a + (Number(b) || 0), 0)
+                      return sum > 0 ? (
+                        <div className="text-[11px] text-muted-foreground">
+                          إجمالي الشاحنات: <b className="text-primary tnum num-ltr">{fmtNum(sum)}</b>
+                        </div>
+                      ) : null
+                    })()}
                   </div>
-                  <div>
-                    <label className="text-xs font-medium">شاحنات 3 طن</label>
-                    <Input type="number" value={ev.ton3 ?? ''} onChange={(e) => setEv({ ...ev, ton3: e.target.value })} placeholder="" className="tnum" />
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                    {editLoadTypes.map((o) => (
+                      <div key={o.key} className="space-y-1">
+                        <label className="text-[11px] font-medium">{o.label}</label>
+                        <Input
+                          type="number"
+                          value={(ev?.truckSizes as Record<string, number>)?.[o.key] ?? ''}
+                          onChange={(e) => setEv({ ...ev, truckSizes: { ...(ev?.truckSizes ?? {}), [o.key]: e.target.value } })}
+                          placeholder=""
+                          className="tnum h-9"
+                        />
+                      </div>
+                    ))}
                   </div>
-                  <div>
-                    <label className="text-xs font-medium">شاحنات 6 متر</label>
-                    <Input type="number" value={ev.m6 ?? ''} onChange={(e) => setEv({ ...ev, m6: e.target.value })} placeholder="" className="tnum" />
+                  <div className="text-[10px] text-muted-foreground">
+                    تتحدّد المقاسات من شاشة «القوائم المنسدلة ← أنواع الحمولة».
                   </div>
-                </>
+                </div>
               )}
               {/* المبالغ المالية — تُعرض فقط لمن يملك صلاحية الأسعار */}
               {canPrices && (
