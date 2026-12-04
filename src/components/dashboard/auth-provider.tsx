@@ -142,6 +142,7 @@ export interface ShipmentColsVisibility {
   overnight: boolean
   transfer: boolean
   drop: boolean
+  customerExtras: boolean
   freight: boolean
   suppliers: boolean
   margin: boolean
@@ -184,6 +185,7 @@ export function useShipmentCols(): ShipmentColsVisibility {
     overnight: c('shipcols.overnight'),
     transfer: c('shipcols.transfer'),
     drop: c('shipcols.drop'),
+    customerExtras: c('shipcols.customerExtras'),
     freight: c('shipcols.freight'),
     suppliers: c('shipcols.suppliers'),
     margin: c('shipcols.margin'),
@@ -191,7 +193,7 @@ export function useShipmentCols(): ShipmentColsVisibility {
     actions: c('shipcols.actions'),
   }
   const extrasArr = [v.aging, v.overnight, v.transfer, v.drop]
-  const pricesArr = [v.freight, v.suppliers, v.margin, v.grand]
+  const pricesArr = [v.customerExtras, v.freight, v.suppliers, v.margin, v.grand]
   const count =
     (v.select ? 1 : 0) +
     (v.shipmentNo ? 1 : 0) +

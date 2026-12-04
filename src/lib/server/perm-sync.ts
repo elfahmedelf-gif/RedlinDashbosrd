@@ -36,6 +36,7 @@ export const SHIPMENTS_COL_KEYS_EXTRAS = [
 ] as const
 
 export const SHIPMENTS_COL_KEYS_PRICES = [
+  'shipcols.customerExtras',
   'shipcols.freight',
   'shipcols.suppliers',
   'shipcols.margin',

@@ -51,6 +51,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { key: 'shipcols.overnight', label: 'عمود: المبيت', group: 'أعمدة جدول الشحنات' },
   { key: 'shipcols.transfer', label: 'عمود: التحويلة', group: 'أعمدة جدول الشحنات' },
   { key: 'shipcols.drop', label: 'عمود: الدروب', group: 'أعمدة جدول الشحنات' },
+  { key: 'shipcols.customerExtras', label: 'عمود: بنود العميل (إجمالي)', group: 'أعمدة جدول الشحنات' },
   { key: 'shipcols.freight', label: 'عمود: نولون العميل', group: 'أعمدة جدول الشحنات' },
   { key: 'shipcols.suppliers', label: 'عمود: نولون المقاول', group: 'أعمدة جدول الشحنات' },
   { key: 'shipcols.margin', label: 'عمود: هامش الربح', group: 'أعمدة جدول الشحنات' },

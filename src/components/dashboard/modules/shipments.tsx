@@ -494,6 +494,12 @@ export function ShipmentsModule() {
                 {cols.drop && <> • دروب <b className="text-foreground">{fmtNum(totals.drop ?? 0)}</b></>}
               </span>
             ) : null}
+            {cols.customerExtras && (totals.agingCustomer || totals.overnightCustomer || totals.transferCustomer || totals.dropCustomer) ? (
+              <span className="tnum">
+                بنود العميل:
+                <b className="text-primary">{fmtNum((totals.agingCustomer ?? 0) + (totals.overnightCustomer ?? 0) + (totals.transferCustomer ?? 0) + (totals.dropCustomer ?? 0))}</b> ج.م
+              </span>
+            ) : null}
             {cols.grand && totals.grand != null && (
               <span className="ms-auto rounded-lg bg-primary/10 px-2.5 py-1 font-bold text-primary tnum" title="الإجمالي النقلة = نولون العميل + التعتيق + المبيت + التحويلة + الدروب">
                 الإجمالي النقلة: {fmtNum(totals.grand)} ج.م
@@ -616,6 +622,15 @@ export function ShipmentsModule() {
                       <div className="text-xs font-medium tnum num-ltr">{s.drop != null ? fmtNum(s.drop) : '-'}</div>
                     </div>
                   )}
+                  {/* بنود العميل (إيراد) — صلاحية العمود + prices.view */}
+                  {cols.customerExtras && (
+                    <div className="min-w-0">
+                      <div className="text-[10px] text-muted-foreground/70">بنود العميل</div>
+                      <div className="text-xs font-bold tnum num-ltr text-primary">
+                        {(() => { const ce = (Number(s.agingCustomer ?? 0) || 0) + (Number(s.overnightCustomer ?? 0) || 0) + (Number(s.transferCustomer ?? 0) || 0) + (Number(s.dropCustomer ?? 0) || 0); return ce > 0 ? `${fmtNum(ce)} ج.م` : '-' })()}
+                      </div>
+                    </div>
+                  )}
                   {/* المبالغ — صلاحية العمود + prices.view */}
                   {cols.freight && (
                     <div className="min-w-0">
@@ -704,6 +719,7 @@ export function ShipmentsModule() {
                 {cols.transfer && <th scope="col" className="font-medium px-4 py-3 text-left w-20" title="التحويلة">تحويلة</th>}
                 {cols.drop && <th scope="col" className="font-medium px-4 py-3 text-left w-20" title="الدروب">دروب</th>}
                 {/* أعمدة المبالغ — صلاحية العمود + prices.view */}
+                {cols.customerExtras && <th scope="col" className="font-medium px-4 py-3 text-left w-24" title="مجموع بنود العميل (تعتيق + مبيت + تحويلة + دروب)">بنود العميل</th>}
                 {cols.freight && <th scope="col" className="font-medium px-4 py-3 text-left w-24">نولون العميل</th>}
                 {cols.suppliers && <th scope="col" className="font-medium px-4 py-3 text-left w-24">نولون المقاول</th>}
                 {cols.margin && <th scope="col" className="font-medium px-4 py-3 text-left w-24">هامش الربح</th>}
@@ -818,6 +834,14 @@ export function ShipmentsModule() {
                       {cols.drop && (
                         <td className="px-4 py-3 align-middle text-left tnum whitespace-nowrap cursor-pointer" onClick={() => setSelected(s.id)} title="الدروب">
                           <span className="num-ltr">{s.drop != null ? fmtNum(s.drop) : '-'}</span>
+                        </td>
+                      )}
+                      {cols.customerExtras && (
+                        <td className="px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap cursor-pointer" onClick={() => setSelected(s.id)} title="بنود العميل (تعتيق + مبيت + تحويلة + دروب)">
+                          {(() => {
+                            const ce = (Number(s.agingCustomer ?? 0) || 0) + (Number(s.overnightCustomer ?? 0) || 0) + (Number(s.transferCustomer ?? 0) || 0) + (Number(s.dropCustomer ?? 0) || 0)
+                            return <span className="num-ltr text-primary">{ce > 0 ? fmtNum(ce) : '-'}</span>
+                          })()}
                         </td>
                       )}
                       {cols.freight && (
