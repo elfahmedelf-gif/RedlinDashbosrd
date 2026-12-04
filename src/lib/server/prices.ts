@@ -105,6 +105,8 @@ export function stripShipmentPrices<T extends Record<string, any>>(s: T, vis: Sh
   if (!vis.suppliers) setNull(['totalSuppliers'])
   if (!vis.margin && 'margin' in out) out.margin = null
   if (!vis.grand && 'grand' in out) out.grand = null
+  // بنود النقلة الإضافية للعميل (إيراد) — تُخفى لمن لا يرى الأسعار (مثل النولون)
+  if (!vis.canPrices) setNull(['agingCustomer', 'overnightCustomer', 'transferCustomer', 'dropCustomer'])
   if (!vis.aging) setNull(['aging'])
   if (!vis.overnight) setNull(['overnight'])
   if (!vis.transfer) setNull(['transfer'])

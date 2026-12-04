@@ -51,9 +51,11 @@ interface Shipment {
   freightCost: number | null; freightTotal: number | null; salePrice: number | null;
   customerPay: number | null; totalSuppliers: number | null;
   aging: number | null; overnight: number | null; returns: number | null; transfer: number | null; drop: number | null;
+  // بنود العميل (إيراد) — تسعير مزدوج
+  agingCustomer: number | null; overnightCustomer: number | null; transferCustomer: number | null; dropCustomer: number | null;
   status: string; collectionStatus: string;
   // محسوبة على الخادم (مُبوَّبة وفق صلاحيات الأعمدة) — تعاد للصف حتى لو خُفيت حقولها الأصلية
-  margin?: number | null; grand?: number | null;
+  margin?: number | null; grand?: number | null; contractorTotal?: number | null; tripMargin?: number | null;
   // قاعدة «بتقف تاني يوم» — يحسبها الخادم لكل صف (تاريخ أقدم من اليوم ولم تُحمّل)
   stopped?: boolean;
   date: string | null; date2: string | null; notes: string | null;
@@ -65,7 +67,9 @@ interface ShipmentsTotals {
   notLoaded: number; loaded: number; stopped: number;
   mabeit: number; taateeq: number; postponed: number; returned: number; delivered: number;
   aging: number | null; overnight: number | null; transfer: number | null; drop: number | null;
+  agingCustomer: number | null; overnightCustomer: number | null; transferCustomer: number | null; dropCustomer: number | null;
   freight: number | null; suppliers: number | null; margin: number | null; grand: number | null;
+  contractorTotal: number | null; tripMargin: number | null;
 }
 
 interface ShipmentsResponse { items: Shipment[]; total: number; page: number; totalPages: number; totals?: ShipmentsTotals }
@@ -77,7 +81,9 @@ const SHIPMENT_EDIT_TEXT_FIELDS = [
 ] as const
 const SHIPMENT_EDIT_NUM_FIELDS = [
   'freightCost', 'freightTotal', 'totalSuppliers', 'salePrice', 'customerPay',
-  'aging', 'overnight', 'returns', 'transfer', 'other', 'drop', 'ton15', 'ton3', 'm6', 'truckCount', 'policyQty',
+  'aging', 'overnight', 'returns', 'transfer', 'other', 'drop',
+  'agingCustomer', 'overnightCustomer', 'transferCustomer', 'dropCustomer',
+  'ton15', 'ton3', 'm6', 'truckCount', 'policyQty',
 ] as const
 // الحقول التشغيلية (كميات لا مبالغ) — متاحة لكل من يملك صلاحية التعديل بغضّ النظر عن صلاحية الأسعار
 const SHIPMENT_EDIT_COUNT_FIELDS = ['policyQty', 'truckCount'] as const
@@ -88,6 +94,8 @@ const NUM_FIELD_LABELS: Record<string, string> = {
   freightCost: 'تكلفة النولون', freightTotal: 'سعر النولون للعميل', totalSuppliers: 'سعر النولون للمقاول',
   salePrice: 'سعر البيع', customerPay: 'مدفوع من العميل', aging: 'تعتيق', overnight: 'مبيت',
   returns: 'مرتجعات', transfer: 'تحويلة', other: 'أخرى', drop: 'دروب',
+  agingCustomer: 'تعتيق العميل', overnightCustomer: 'مبيت العميل',
+  transferCustomer: 'تحويلة العميل', dropCustomer: 'دروب العميل',
   ton15: 'شاحنات 1.5 طن', ton3: 'شاحنات 3 طن', m6: 'شاحنات 6 متر',
   truckCount: 'عدد الشاحنات', policyQty: 'عدد القطع',
 }
@@ -118,7 +126,9 @@ function emptyCreateForm(): any {
     branchId: '', warehouseId: '', date: localDateStr(), shipPart: '', worker: '',
     truckCount: '', ton15: '', ton3: '', m6: '',
     freightCost: '', freightTotal: '', totalSuppliers: '', notes: '',
-    salePrice: '', customerPay: '', aging: '', overnight: '', returns: '', transfer: '', other: '', drop: '', policyQty: '',
+    salePrice: '', customerPay: '', aging: '', overnight: '', returns: '', transfer: '', other: '', drop: '',
+    agingCustomer: '', overnightCustomer: '', transferCustomer: '', dropCustomer: '',
+    policyQty: '',
   }
 }
 
@@ -619,12 +629,12 @@ export function ShipmentsModule() {
                       <div className="text-xs font-bold tnum num-ltr">{fmtNum(s.totalSuppliers ?? 0)} ج.م</div>
                     </div>
                   )}
-                  {/* إجمالي النقلة لهذا الصف — نولون العميل + بنود النقلة */}
+                  {/* إجمالي النقلة لهذا الصف — نولون العميل + بنود العميل (إيراد) */}
                   {cols.grand && (
                     <div className="min-w-0">
                       <div className="text-[10px] text-muted-foreground/70">الإجمالي</div>
                       <div className="text-xs font-bold tnum num-ltr text-primary">
-                        {fmtNum(s.grand ?? ((Number(s.freightTotal ?? s.freightCost ?? 0) || 0) + (Number(s.aging ?? 0) || 0) + (Number(s.overnight ?? 0) || 0) + (Number(s.transfer ?? 0) || 0) + (Number(s.drop ?? 0) || 0)))} ج.م
+                        {fmtNum(s.grand ?? ((Number(s.freightTotal ?? s.freightCost ?? 0) || 0) + (Number(s.agingCustomer ?? 0) || 0) + (Number(s.overnightCustomer ?? 0) || 0) + (Number(s.transferCustomer ?? 0) || 0) + (Number(s.dropCustomer ?? 0) || 0)))} ج.م
                       </div>
                     </div>
                   )}
@@ -1310,28 +1320,62 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
                 <Input type="number" value={v.customerPay} onChange={(e) => setV({ ...v, customerPay: e.target.value })} placeholder="0" />
               </div>
               <div>
-                <label className="text-xs font-medium">تعتيق</label>
-                <Input type="number" value={v.aging} onChange={(e) => setV({ ...v, aging: e.target.value })} placeholder="0" />
-              </div>
-              <div>
-                <label className="text-xs font-medium">مبيت</label>
-                <Input type="number" value={v.overnight} onChange={(e) => setV({ ...v, overnight: e.target.value })} placeholder="0" />
-              </div>
-              <div>
                 <label className="text-xs font-medium">مرتجعات</label>
                 <Input type="number" value={v.returns} onChange={(e) => setV({ ...v, returns: e.target.value })} placeholder="0" />
-              </div>
-              <div>
-                <label className="text-xs font-medium">تحويلة</label>
-                <Input type="number" value={v.transfer} onChange={(e) => setV({ ...v, transfer: e.target.value })} placeholder="0" />
               </div>
               <div>
                 <label className="text-xs font-medium">أخرى</label>
                 <Input type="number" value={v.other} onChange={(e) => setV({ ...v, other: e.target.value })} placeholder="0" />
               </div>
-              <div>
-                <label className="text-xs font-medium">دروب</label>
-                <Input type="number" value={v.drop} onChange={(e) => setV({ ...v, drop: e.target.value })} placeholder="0" />
+              {/* بنود النقلة الإضافية — تسعير مزدوج للعميل (إيراد) والمقاول (تكلفة) */}
+              <div className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                  <Layers className="size-4" />
+                  بنود النقلة الإضافية — للعميل (إيراد) وللمقاول (تكلفة)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {([
+                    { cKey: 'agingCustomer', mKey: 'aging', label: 'تعتيق' },
+                    { cKey: 'overnightCustomer', mKey: 'overnight', label: 'مبيت' },
+                    { cKey: 'transferCustomer', mKey: 'transfer', label: 'تحويلة' },
+                    { cKey: 'dropCustomer', mKey: 'drop', label: 'دروب' },
+                  ] as const).map((row) => (
+                    <div key={row.label} className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-center">{row.label}</div>
+                      <div>
+                        <label className="text-[10px] text-muted-foreground">للعميل</label>
+                        <Input type="number" value={(v as any)[row.cKey] ?? ''} onChange={(e) => setV({ ...v, [row.cKey]: e.target.value })} placeholder="0" className="tnum h-8" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-muted-foreground">للمقاول</label>
+                        <Input type="number" value={(v as any)[row.mKey] ?? ''} onChange={(e) => setV({ ...v, [row.mKey]: e.target.value })} placeholder="0" className="tnum h-8" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {(() => {
+                  const n = (k: string) => Number((v as any)[k] ?? 0) || 0
+                  const custExtras = n('agingCustomer') + n('overnightCustomer') + n('transferCustomer') + n('dropCustomer')
+                  const conExtras = n('aging') + n('overnight') + n('transfer') + n('drop')
+                  if (!custExtras && !conExtras) return null
+                  const profit = Math.round((custExtras - conExtras) * 100) / 100
+                  return (
+                    <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-primary/20 text-center">
+                      <div>
+                        <div className="text-[10px] text-muted-foreground">إجمالي بنود العميل</div>
+                        <div className="text-xs font-bold tnum num-ltr text-primary">{fmtNum(custExtras)} ج.م</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-muted-foreground">إجمالي بنود المقاول</div>
+                        <div className="text-xs font-bold tnum num-ltr text-muted-foreground">{fmtNum(conExtras)} ج.م</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-muted-foreground">مكسب البنود</div>
+                        <div className={`text-xs font-bold tnum num-ltr ${profit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>{fmtNum(profit)} ج.م</div>
+                      </div>
+                    </div>
+                  )
+                })()}
               </div>
             </>
           )}
@@ -1596,6 +1640,8 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
         salePrice: shipment.salePrice ?? '', customerPay: shipment.customerPay ?? '',
         aging: shipment.aging ?? '', overnight: shipment.overnight ?? '', returns: shipment.returns ?? '',
         transfer: shipment.transfer ?? '', other: shipment.other ?? '', drop: shipment.drop ?? '',
+        agingCustomer: shipment.agingCustomer ?? '', overnightCustomer: shipment.overnightCustomer ?? '',
+        transferCustomer: shipment.transferCustomer ?? '', dropCustomer: shipment.dropCustomer ?? '',
         ton15: shipment.ton15 ?? '', ton3: shipment.ton3 ?? '', m6: shipment.m6 ?? '',
       } : {}),
     })
@@ -1788,11 +1834,32 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                 {showSalePrice && <Row label="سعر البيع" value={`${fmtNum(shipment.salePrice ?? 0)} ج.م`} money />}
                 {showCustomerPay && <Row label="تحصيل العميل" value={`${fmtNum(shipment.customerPay)} ج.م`} money />}
                 {showSuppliers && <Row label="إجمالي الموردين" value={`${fmtNum(shipment.totalSuppliers)} ج.م`} money bold />}
-                {showAging && <Row label="التعتيق" value={`${fmtNum(shipment.aging)} ج.م`} money />}
-                {showOvernight && <Row label="المبيت" value={`${fmtNum(shipment.overnight)} ج.م`} money />}
+                {showAging && <Row label="التعتيق (للمقاول)" value={`${fmtNum(shipment.aging)} ج.م`} money />}
+                {showOvernight && <Row label="المبيت (للمقاول)" value={`${fmtNum(shipment.overnight)} ج.م`} money />}
                 {showReturns && <Row label="المرتجع" value={`${fmtNum(shipment.returns)} ج.م`} money />}
-                {showTransfer && <Row label="التحويلة" value={`${fmtNum(shipment.transfer)} ج.م`} money />}
-                {showOtherDrop && <Row label="أخرى + دروب" value={`${fmtNum((shipment.other ?? 0) + (shipment.drop ?? 0))} ج.م`} money />}
+                {showTransfer && <Row label="التحويلة (للمقاول)" value={`${fmtNum(shipment.transfer)} ج.م`} money />}
+                {showOtherDrop && <Row label="أخرى + دروب (للمقاول)" value={`${fmtNum((shipment.other ?? 0) + (shipment.drop ?? 0))} ج.م`} money />}
+                {/* بنود العميل (إيراد) — تسعير مزدوج */}
+                {canPrices && (
+                  <>
+                    <div className="pt-1.5 mt-1.5 border-t border-dashed">
+                      <div className="text-[11px] font-semibold text-primary mb-1">بنود العميل (إيراد)</div>
+                      {<Row label="تعتيق العميل" value={`${fmtNum(shipment.agingCustomer ?? 0)} ج.م`} money />}
+                      {<Row label="مبيت العميل" value={`${fmtNum(shipment.overnightCustomer ?? 0)} ج.م`} money />}
+                      {<Row label="تحويلة العميل" value={`${fmtNum(shipment.transferCustomer ?? 0)} ج.م`} money />}
+                      {<Row label="دروب العميل" value={`${fmtNum(shipment.dropCustomer ?? 0)} ج.م`} money />}
+                    </div>
+                    {/* تجميع إجمالي العميل/المقاول/المكسب — من الخادم */}
+                    <div className="mt-2 rounded-md border border-primary/20 bg-primary/5 p-2 space-y-1">
+                      <Row label="إجمالي العميل (نولون + بنود)" value={`${fmtNum(shipment.grand ?? 0)} ج.م`} money bold />
+                      {cols.suppliers && <Row label="إجمالي المقاول (نولون + بنود)" value={`${fmtNum(shipment.contractorTotal ?? 0)} ج.م`} money bold />}
+                      <div className="flex items-center justify-between pt-1 border-t border-primary/20">
+                        <span className="text-xs font-semibold">صافي مكسب النقلة</span>
+                        <span className={`text-sm font-bold tnum num-ltr ${(shipment.tripMargin ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>{fmtNum(shipment.tripMargin ?? 0)} ج.م</span>
+                      </div>
+                    </div>
+                  </>
+                )}
               </CardContent>
             </Card>
           )
@@ -2070,28 +2137,62 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                     <Input type="number" value={ev.customerPay ?? ''} onChange={(e) => setEv({ ...ev, customerPay: e.target.value })} placeholder="0" />
                   </div>
                   <div>
-                    <label className="text-xs font-medium">تعتيق</label>
-                    <Input type="number" value={ev.aging ?? ''} onChange={(e) => setEv({ ...ev, aging: e.target.value })} placeholder="0" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium">مبيت</label>
-                    <Input type="number" value={ev.overnight ?? ''} onChange={(e) => setEv({ ...ev, overnight: e.target.value })} placeholder="0" />
-                  </div>
-                  <div>
                     <label className="text-xs font-medium">مرتجعات</label>
                     <Input type="number" value={ev.returns ?? ''} onChange={(e) => setEv({ ...ev, returns: e.target.value })} placeholder="0" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium">تحويلة</label>
-                    <Input type="number" value={ev.transfer ?? ''} onChange={(e) => setEv({ ...ev, transfer: e.target.value })} placeholder="0" />
                   </div>
                   <div>
                     <label className="text-xs font-medium">أخرى</label>
                     <Input type="number" value={ev.other ?? ''} onChange={(e) => setEv({ ...ev, other: e.target.value })} placeholder="0" />
                   </div>
-                  <div>
-                    <label className="text-xs font-medium">دروب</label>
-                    <Input type="number" value={ev.drop ?? ''} onChange={(e) => setEv({ ...ev, drop: e.target.value })} placeholder="0" />
+                  {/* بنود النقلة الإضافية — تسعير مزدوج للعميل (إيراد) والمقاول (تكلفة) */}
+                  <div className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                      <Layers className="size-4" />
+                      بنود النقلة الإضافية — للعميل (إيراد) وللمقاول (تكلفة)
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {([
+                        { cKey: 'agingCustomer', mKey: 'aging', label: 'تعتيق' },
+                        { cKey: 'overnightCustomer', mKey: 'overnight', label: 'مبيت' },
+                        { cKey: 'transferCustomer', mKey: 'transfer', label: 'تحويلة' },
+                        { cKey: 'dropCustomer', mKey: 'drop', label: 'دروب' },
+                      ] as const).map((row) => (
+                        <div key={row.label} className="space-y-1.5">
+                          <div className="text-[11px] font-semibold text-center">{row.label}</div>
+                          <div>
+                            <label className="text-[10px] text-muted-foreground">للعميل</label>
+                            <Input type="number" value={(ev as any)[row.cKey] ?? ''} onChange={(e) => setEv({ ...ev, [row.cKey]: e.target.value })} placeholder="0" className="tnum h-8" />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-muted-foreground">للمقاول</label>
+                            <Input type="number" value={(ev as any)[row.mKey] ?? ''} onChange={(e) => setEv({ ...ev, [row.mKey]: e.target.value })} placeholder="0" className="tnum h-8" />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {(() => {
+                      const n = (k: string) => Number((ev as any)[k] ?? 0) || 0
+                      const custExtras = n('agingCustomer') + n('overnightCustomer') + n('transferCustomer') + n('dropCustomer')
+                      const conExtras = n('aging') + n('overnight') + n('transfer') + n('drop')
+                      if (!custExtras && !conExtras) return null
+                      const profit = Math.round((custExtras - conExtras) * 100) / 100
+                      return (
+                        <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-primary/20 text-center">
+                          <div>
+                            <div className="text-[10px] text-muted-foreground">إجمالي بنود العميل</div>
+                            <div className="text-xs font-bold tnum num-ltr text-primary">{fmtNum(custExtras)} ج.م</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-muted-foreground">إجمالي بنود المقاول</div>
+                            <div className="text-xs font-bold tnum num-ltr text-muted-foreground">{fmtNum(conExtras)} ج.م</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-muted-foreground">مكسب البنود</div>
+                            <div className={`text-xs font-bold tnum num-ltr ${profit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>{fmtNum(profit)} ج.م</div>
+                          </div>
+                        </div>
+                      )
+                    })()}
                   </div>
                 </>
               )}

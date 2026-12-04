@@ -44,10 +44,21 @@ function ref(r?: { id: string; name: string } | null) {
   return r ? { id: r.id, name: r.name } : null
 }
 
-/** الإجمالي النقلة لصف واحد — نولون العميل + التعتيق + المبيت + التحويلة + الدروب (نفس صيغة الواجهة) */
-function rowGrand(s: { freightTotal?: number | null; freightCost?: number | null; aging?: number | null; overnight?: number | null; transfer?: number | null; drop?: number | null }): number {
+/** إجمالي النقلة للعميل = نولون العميل + بنود العميل الإضافية (تعتيق/مبيت/تحويلة/دروب) */
+function rowGrand(s: { freightTotal?: number | null; freightCost?: number | null; agingCustomer?: number | null; overnightCustomer?: number | null; transferCustomer?: number | null; dropCustomer?: number | null }): number {
   return round2(
     (Number(s.freightTotal ?? s.freightCost ?? 0) || 0)
+    + (Number(s.agingCustomer ?? 0) || 0)
+    + (Number(s.overnightCustomer ?? 0) || 0)
+    + (Number(s.transferCustomer ?? 0) || 0)
+    + (Number(s.dropCustomer ?? 0) || 0),
+  )
+}
+
+/** إجمالي النقلة للمقاول (تكلفة) = نولون المقاول + بنود المقاول الإضافية (تعتيق/مبيت/تحويلة/دروب) */
+function rowContractorTotal(s: { totalSuppliers?: number | null; freightCost?: number | null; aging?: number | null; overnight?: number | null; transfer?: number | null; drop?: number | null }): number {
+  return round2(
+    (Number(s.totalSuppliers ?? s.freightCost ?? 0) || 0)
     + (Number(s.aging ?? 0) || 0)
     + (Number(s.overnight ?? 0) || 0)
     + (Number(s.transfer ?? 0) || 0)
@@ -60,15 +71,22 @@ export function enrichShipment(s: ShipmentRow, voucherLinks?: Map<string, { id: 
   const cost = Number(s.totalSuppliers ?? 0)
   const history = (s.statusHistory ?? []).map((h) => ({ status: h.toStatus, notes: h.notes ?? null, date: h.changedAt, userName: h.userName ?? null }))
   const vh = voucherLinks?.get(s.id) ?? []
+  const customerTotal = rowGrand(s)
+  const contractorTotal = rowContractorTotal(s)
   const base: any = {
     ...s,
     customer: ref(s.customer),
     contractor: ref(s.contractor),
     branch: ref(s.branch),
     warehouse: ref(s.warehouse),
+    // هامش النولون فقط (نولون البيع − تكلفة المقاول) — مؤشر لوحة التحكم «صافي هامش النولون»
     margin: round2(sell - cost),
-    // الإجمالي النقلة للصف — يحسبه الخادم ليطابق الجدول حتى لو خُفي عمود نولون العميل
-    grand: rowGrand(s),
+    // إجمالي النقلة للعميل (نولون + بنود العميل) — يحسبه الخادم ليطابق الجدول
+    grand: customerTotal,
+    // إجمالي تكلفة المقاول (نولون + بنود المقاول)
+    contractorTotal,
+    // صافي مكسب النقلة كاملًا = إجمالي العميل − إجمالي المقاول
+    tripMargin: round2(customerTotal - contractorTotal),
     statusHistory: history.length
       ? history
       : [{ status: s.status, notes: 'استيراد أولي', date: s.updatedAt ?? s.createdAt ?? null, userName: 'system' }],
@@ -153,14 +171,25 @@ export async function listShipments(q: URLSearchParams, user?: { permissions: st
     round2(filteredRows.reduce((acc, s) => acc + (Number(f(s) ?? 0) || 0), 0))
   const countIn = (...keys: string[]) => filteredRows.filter((s) => keys.includes(s.status)).length
   const freightSum = sum((s) => s.freightTotal ?? s.freightCost)
+  // بنود العميل (إيراد) + بنود المقاول (تكلفة) — تجميع منفصل للتسعير المزدوج
+  const customerExtrasSum = {
+    agingCustomer: sum((s) => s.agingCustomer),
+    overnightCustomer: sum((s) => s.overnightCustomer),
+    transferCustomer: sum((s) => s.transferCustomer),
+    dropCustomer: sum((s) => s.dropCustomer),
+  }
+  const customerExtrasTotal = round2(customerExtrasSum.agingCustomer + customerExtrasSum.overnightCustomer + customerExtrasSum.transferCustomer + customerExtrasSum.dropCustomer)
   const extrasSum = {
     aging: sum((s) => s.aging),
     overnight: sum((s) => s.overnight),
     transfer: sum((s) => s.transfer),
     drop: sum((s) => s.drop),
   }
-  const grandSum = round2(freightSum + extrasSum.aging + extrasSum.overnight + extrasSum.transfer + extrasSum.drop)
+  const contractorExtrasTotal = round2(extrasSum.aging + extrasSum.overnight + extrasSum.transfer + extrasSum.drop)
+  // إجمالي العميل = نولون العميل + بنود العميل | إجمالي المقاول = نولون المقاول + بنود المقاول
+  const grandSum = round2(freightSum + customerExtrasTotal)
   const suppliersSum = sum((s) => s.totalSuppliers)
+  const contractorGrandSum = round2(suppliersSum + contractorExtrasTotal)
   const totals: Record<string, any> = {
     shipments: filteredRows.length,
     pieces: sum((s) => s.policyQty),
@@ -177,11 +206,19 @@ export async function listShipments(q: URLSearchParams, user?: { permissions: st
     overnight: vis.overnight ? extrasSum.overnight : null,
     transfer: vis.transfer ? extrasSum.transfer : null,
     drop: vis.drop ? extrasSum.drop : null,
-    // الإجمالي النقلة = نولون العميل + البنود الإضافية — يُكشف وفق صلاحية العمود/الفئة
+    // بنود العميل (إيراد) — تُجمع وتُكشف وفق صلاحية الأسعار
+    agingCustomer: vis.canPrices ? customerExtrasSum.agingCustomer : null,
+    overnightCustomer: vis.canPrices ? customerExtrasSum.overnightCustomer : null,
+    transferCustomer: vis.canPrices ? customerExtrasSum.transferCustomer : null,
+    dropCustomer: vis.canPrices ? customerExtrasSum.dropCustomer : null,
+    // الإجمالي النقلة للعميل = نولون العميل + بنود العميل
     freight: vis.freight ? freightSum : null,
     suppliers: vis.suppliers ? suppliersSum : null,
     margin: vis.margin ? round2(freightSum - suppliersSum) : null,
     grand: vis.grand ? grandSum : null,
+    // إجمالي المقاول (نولون + بنود المقاول) + صافي مكسب النقلة كاملًا
+    contractorTotal: vis.suppliers ? contractorGrandSum : null,
+    tripMargin: vis.canPrices ? round2(grandSum - contractorGrandSum) : null,
   }
 
   // روابط الإذن↔شحنة لكل الصفوف المفلترة (كانت للصفين الـ60 الأول فقط)
@@ -963,7 +1000,7 @@ export async function dashboardStats(q: URLSearchParams | null, user?: { permiss
     db.shipment.aggregate({
       where: dateFilter,
       _count: { _all: true },
-      _sum: { policyQty: true, freightTotal: true, customerPay: true, totalSuppliers: true, salePrice: true, aging: true, overnight: true, returns: true, transfer: true, other: true, drop: true, ton15: true, ton3: true, m6: true },
+      _sum: { policyQty: true, freightTotal: true, customerPay: true, totalSuppliers: true, salePrice: true, aging: true, overnight: true, returns: true, transfer: true, other: true, drop: true, agingCustomer: true, overnightCustomer: true, transferCustomer: true, dropCustomer: true, ton15: true, ton3: true, m6: true },
     }),
     db.shipment.groupBy({ by: ['status'], where: dateFilter, _count: { _all: true } }),
     db.shipment.findMany({ where: dateFilter, select: { date: true, freightTotal: true, totalSuppliers: true, customerPay: true }, orderBy: { date: 'asc' } }),

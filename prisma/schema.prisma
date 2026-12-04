@@ -161,6 +161,12 @@ model Shipment {
   ton3          Float?
   m6            Float?
   drop          Float?
+  // بنود النقلة الإضافية للعميل (إيراد) — تسعير مزدوج مثل النولون:
+  // لكل بند قيمة تُحصّل من العميل (إيراد) وقيمة تُدفع للمقاول (تكلفة عبر ExtraCost)
+  agingCustomer     Float?
+  overnightCustomer Float?
+  transferCustomer  Float?
+  dropCustomer       Float?
   worker        String?
   contractorId  String?
   contractor    Party?   @relation("ContractorShipments", fields: [contractorId], references: [id])

@@ -29,6 +29,11 @@ interface ShipmentFinancials {
   freightTotal: number | null
   totalSuppliers: number | null
   returns: number | null
+  // بنود النقلة الإضافية للعميل (إيراد) — تسعير مزدوج مثل النولون
+  agingCustomer?: number | null
+  overnightCustomer?: number | null
+  transferCustomer?: number | null
+  dropCustomer?: number | null
   customer?: { id: string; name: string } | null
   contractor?: { id: string; name: string } | null
 }
@@ -64,18 +69,29 @@ export async function postShipmentDeliveryJournal(
 ): Promise<{ entryNo: string; id: string } | null> {
   const freight = round2(Number(shipment.freightTotal ?? 0))
   const cost = round2(Number(shipment.totalSuppliers ?? 0))
-  if (freight <= 0 && cost <= 0) return null
+  // بنود النقلة الإضافية للعميل (إيراد) — تعتيق/مبيت/تحويلة/دروب
+  const extrasRev = round2(
+    Number(shipment.agingCustomer ?? 0) +
+    Number(shipment.overnightCustomer ?? 0) +
+    Number(shipment.transferCustomer ?? 0) +
+    Number(shipment.dropCustomer ?? 0),
+  )
+  const customerTotal = round2(freight + extrasRev)
+  if (customerTotal <= 0 && cost <= 0) return null
 
   // منع الترحيل المزدوج لنفس الشحنة
   if (await hasDeliveryJournal(tx, shipment.id)) return null
 
   const lines: { accountId: string; debit: number; credit: number; description?: string; partyId?: string | null; shipmentId?: string | null }[] = []
-  if (freight > 0 && shipment.customerId) {
+  if (customerTotal > 0 && shipment.customerId) {
     const ar = await accountByCode(tx, ACC.AR)
     const revenue = await accountByCode(tx, '4101') // إيراد الشحن
+    const desc = extrasRev > 0
+      ? `استحقاق نولون الشحنة ${shipment.shipmentNo ?? ''} (نولون ${freight} + بنود إضافية ${extrasRev})`
+      : `استحقاق نولون الشحنة ${shipment.shipmentNo ?? ''}`
     lines.push(
-      { accountId: ar.id, debit: freight, credit: 0, description: `استحقاق نولون الشحنة ${shipment.shipmentNo ?? ''}`, partyId: shipment.customerId, shipmentId: shipment.id },
-      { accountId: revenue.id, debit: 0, credit: freight, description: `إيراد شحن — ${shipment.customer?.name ?? 'عميل'}`, partyId: shipment.customerId, shipmentId: shipment.id },
+      { accountId: ar.id, debit: customerTotal, credit: 0, description: desc, partyId: shipment.customerId, shipmentId: shipment.id },
+      { accountId: revenue.id, debit: 0, credit: customerTotal, description: `إيراد شحن — ${shipment.customer?.name ?? 'عميل'}${extrasRev ? ` (شامل بنود إضافية ${extrasRev})` : ''}`, partyId: shipment.customerId, shipmentId: shipment.id },
     )
   }
   if (cost > 0 && shipment.contractorId) {
@@ -89,7 +105,7 @@ export async function postShipmentDeliveryJournal(
   if (!lines.length) return null
 
   const parts = [
-    freight > 0 && shipment.customerId ? `نولون ${freight}` : null,
+    customerTotal > 0 && shipment.customerId ? `نولون ${customerTotal}${extrasRev ? ` (نولون ${freight}+بنود ${extrasRev})` : ''}` : null,
     cost > 0 && shipment.contractorId ? `تكلفة مقاول ${cost}` : null,
   ].filter(Boolean).join(' + ')
 
