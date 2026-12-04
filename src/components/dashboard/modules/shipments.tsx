@@ -1098,6 +1098,8 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
   const LOAD_TYPE_OPTIONS = loadTypeItems.map((i) => ({ value: i.key, label: i.label }))
 
   const [v, setV] = React.useState<any>(emptyCreateForm())
+  // تبديل ديناميكي لعرض بنود العميل أو بنود المقاول في نموذج الإضافة (للعميل/للمقاول)
+  const [extrasSide, setExtrasSide] = React.useState<'customer' | 'contractor'>('customer')
   // بيانات الشحنة المكررة (رقم الديليفري موجود مسبقًا) — لعرض رابط سريع لعرضها
   const [dupInfo, setDupInfo] = React.useState<null | { existingShipmentNo?: string; existingContractor?: string | null }>(null)
   // محرك التسعير التلقائي: تتبّع تعديل المستخدم لحقل النولون + السعر المقترح من جدول النولون
@@ -1108,6 +1110,7 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
   React.useEffect(() => {
     if (open) {
       setV(emptyCreateForm())
+      setExtrasSide('customer')
       freightTouchedRef.current = false
       setSuggested(null)
       setErr('')
@@ -1353,30 +1356,60 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
               </div>
               {/* بنود النقلة الإضافية — تسعير مزدوج للعميل (إيراد) والمقاول (تكلفة) */}
               <div className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-                  <Layers className="size-4" />
-                  بنود النقلة الإضافية — للعميل (إيراد) وللمقاول (تكلفة)
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                    <Layers className="size-4" />
+                    بنود النقلة الإضافية
+                  </div>
+                  {/* تبديل ديناميكي: للعميل أو للمقاول */}
+                  <div className="inline-flex rounded-lg border border-primary/30 bg-card p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setExtrasSide('customer')}
+                      className={cn(
+                        'text-[11px] font-semibold px-3 py-1 rounded-md transition-all',
+                        extrasSide === 'customer' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      للعميل (إيراد)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExtrasSide('contractor')}
+                      className={cn(
+                        'text-[11px] font-semibold px-3 py-1 rounded-md transition-all',
+                        extrasSide === 'contractor' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      للمقاول (تكلفة)
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {([
-                    { cKey: 'agingCustomer', mKey: 'aging', label: 'تعتيق' },
-                    { cKey: 'overnightCustomer', mKey: 'overnight', label: 'مبيت' },
-                    { cKey: 'transferCustomer', mKey: 'transfer', label: 'تحويلة' },
-                    { cKey: 'dropCustomer', mKey: 'drop', label: 'دروب' },
-                  ] as const).map((row) => (
-                    <div key={row.label} className="space-y-1.5">
-                      <div className="text-[11px] font-semibold text-center">{row.label}</div>
-                      <div>
-                        <label className="text-[10px] text-muted-foreground">للعميل</label>
-                        <Input type="number" value={(v as any)[row.cKey] ?? ''} onChange={(e) => setV({ ...v, [row.cKey]: e.target.value })} placeholder="0" className="tnum h-8" />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-muted-foreground">للمقاول</label>
-                        <Input type="number" value={(v as any)[row.mKey] ?? ''} onChange={(e) => setV({ ...v, [row.mKey]: e.target.value })} placeholder="0" className="tnum h-8" />
-                      </div>
+                {(() => {
+                  const rows = [
+                    { customer: 'agingCustomer', contractor: 'aging', label: 'تعتيق' },
+                    { customer: 'overnightCustomer', contractor: 'overnight', label: 'مبيت' },
+                    { customer: 'transferCustomer', contractor: 'transfer', label: 'تحويلة' },
+                    { customer: 'dropCustomer', contractor: 'drop', label: 'دروب' },
+                  ] as const
+                  const fieldKey = (r: typeof rows[number]) => extrasSide === 'customer' ? r.customer : r.contractor
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {rows.map((r) => (
+                        <div key={r.label} className="space-y-1">
+                          <label className="text-[11px] font-semibold text-center block">{r.label}</label>
+                          <Input
+                            type="number"
+                            value={(v as any)[fieldKey(r)] ?? ''}
+                            onChange={(e) => setV({ ...v, [fieldKey(r)]: e.target.value })}
+                            placeholder=""
+                            className="tnum h-9"
+                          />
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  )
+                })()}
                 {(() => {
                   const n = (k: string) => Number((v as any)[k] ?? 0) || 0
                   const custExtras = n('agingCustomer') + n('overnightCustomer') + n('transferCustomer') + n('dropCustomer')
@@ -1387,11 +1420,11 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
                     <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-primary/20 text-center">
                       <div>
                         <div className="text-[10px] text-muted-foreground">إجمالي بنود العميل</div>
-                        <div className="text-xs font-bold tnum num-ltr text-primary">{fmtNum(custExtras)} ج.م</div>
+                        <div className={cn('text-xs font-bold tnum num-ltr', extrasSide === 'customer' ? 'text-primary' : 'text-muted-foreground')}>{fmtNum(custExtras)} ج.م</div>
                       </div>
                       <div>
                         <div className="text-[10px] text-muted-foreground">إجمالي بنود المقاول</div>
-                        <div className="text-xs font-bold tnum num-ltr text-muted-foreground">{fmtNum(conExtras)} ج.م</div>
+                        <div className={cn('text-xs font-bold tnum num-ltr', extrasSide === 'contractor' ? 'text-primary' : 'text-muted-foreground')}>{fmtNum(conExtras)} ج.م</div>
                       </div>
                       <div>
                         <div className="text-[10px] text-muted-foreground">مكسب البنود</div>
@@ -1410,20 +1443,20 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
           {/* عدد الشاحنات — عمود Truck + توزيع المقاسات في شيت التوزيع اليومي */}
           <div>
             <label className="text-xs font-medium">عدد الشاحنات</label>
-            <Input type="number" value={v.truckCount} onChange={(e) => setV({ ...v, truckCount: e.target.value })} placeholder="0" />
+            <Input type="number" value={v.truckCount} onChange={(e) => setV({ ...v, truckCount: e.target.value })} placeholder="" className="tnum" />
             <div className="text-[10px] text-muted-foreground mt-1">عمود Truck بالشيت — يُجمع تلقائيًا مع المقاسات إن تُرك فارغًا</div>
           </div>
           <div>
             <label className="text-xs font-medium">شاحنات 1.5 طن</label>
-            <Input type="number" value={v.ton15} onChange={(e) => setV({ ...v, ton15: e.target.value })} placeholder="0" />
+            <Input type="number" value={v.ton15} onChange={(e) => setV({ ...v, ton15: e.target.value })} placeholder="" className="tnum" />
           </div>
           <div>
             <label className="text-xs font-medium">شاحنات 3 طن</label>
-            <Input type="number" value={v.ton3} onChange={(e) => setV({ ...v, ton3: e.target.value })} placeholder="0" />
+            <Input type="number" value={v.ton3} onChange={(e) => setV({ ...v, ton3: e.target.value })} placeholder="" className="tnum" />
           </div>
           <div>
             <label className="text-xs font-medium">شاحنات 6 متر</label>
-            <Input type="number" value={v.m6} onChange={(e) => setV({ ...v, m6: e.target.value })} placeholder="0" />
+            <Input type="number" value={v.m6} onChange={(e) => setV({ ...v, m6: e.target.value })} placeholder="" className="tnum" />
           </div>
           <div className="sm:col-span-2">
             <label className="text-xs font-medium">ملاحظات</label>
@@ -1492,6 +1525,8 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
   const [editLoading, setEditLoading] = React.useState(false)
   const [editErr, setEditErr] = React.useState('')
   const [ev, setEv] = React.useState<any>(null)
+  // تبديل ديناميكي لعرض بنود العميل أو بنود المقاول في نموذج التعديل
+  const [editExtrasSide, setEditExtrasSide] = React.useState<'customer' | 'contractor'>('customer')
   // إعادة الجدولة لليوم (بتقف تاني يوم) — hook قبل أي early return
   const [rescheduleLoading, setRescheduleLoading] = React.useState(false)
   // حماية من الضغط المكرر — كل عملية تُنفّذ مرة واحدة حتى مع النقر المتكرر
@@ -1651,6 +1686,7 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
   // ثم تُسقط بصمت عند الحفظ (تعديل ضائع) — تُصلح الآن بإرسالها فعليًا
   const openEdit = () => {
     if (!shipment) return
+    setEditExtrasSide('customer')
     setEv({
       billNo: shipment.billNo ?? '', recipientName: shipment.recipientName ?? '', deliveryPhones: shipment.deliveryPhones ?? '',
       destination: shipment.destination ?? '', destinationEn: shipment.destinationEn ?? '', routeCode: shipment.routeCode ?? '',
@@ -2101,22 +2137,22 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
               </div>
               <div>
                 <label className="text-xs font-medium">عدد الشاحنات</label>
-                <Input type="number" value={ev.truckCount ?? ''} onChange={(e) => setEv({ ...ev, truckCount: e.target.value })} placeholder="0" />
+                <Input type="number" value={ev.truckCount ?? ''} onChange={(e) => setEv({ ...ev, truckCount: e.target.value })} placeholder="" className="tnum" />
               </div>
               {/* توزيع المقاسات — يُعرض/يُحفظ لمن يملك صلاحية الأسعار (الخادم يخفيها عن غيرهم) */}
               {canPrices && (
                 <>
                   <div>
-                    <label className="text-xs font-medium">عدد 1.5 طن</label>
-                    <Input type="number" value={ev.ton15 ?? ''} onChange={(e) => setEv({ ...ev, ton15: e.target.value })} placeholder="0" />
+                    <label className="text-xs font-medium">شاحنات 1.5 طن</label>
+                    <Input type="number" value={ev.ton15 ?? ''} onChange={(e) => setEv({ ...ev, ton15: e.target.value })} placeholder="" className="tnum" />
                   </div>
                   <div>
-                    <label className="text-xs font-medium">عدد 3 طن</label>
-                    <Input type="number" value={ev.ton3 ?? ''} onChange={(e) => setEv({ ...ev, ton3: e.target.value })} placeholder="0" />
+                    <label className="text-xs font-medium">شاحنات 3 طن</label>
+                    <Input type="number" value={ev.ton3 ?? ''} onChange={(e) => setEv({ ...ev, ton3: e.target.value })} placeholder="" className="tnum" />
                   </div>
                   <div>
-                    <label className="text-xs font-medium">عدد 6 متر</label>
-                    <Input type="number" value={ev.m6 ?? ''} onChange={(e) => setEv({ ...ev, m6: e.target.value })} placeholder="0" />
+                    <label className="text-xs font-medium">شاحنات 6 متر</label>
+                    <Input type="number" value={ev.m6 ?? ''} onChange={(e) => setEv({ ...ev, m6: e.target.value })} placeholder="" className="tnum" />
                   </div>
                 </>
               )}
@@ -2170,30 +2206,60 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                   </div>
                   {/* بنود النقلة الإضافية — تسعير مزدوج للعميل (إيراد) والمقاول (تكلفة) */}
                   <div className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2.5">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-                      <Layers className="size-4" />
-                      بنود النقلة الإضافية — للعميل (إيراد) وللمقاول (تكلفة)
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                        <Layers className="size-4" />
+                        بنود النقلة الإضافية
+                      </div>
+                      {/* تبديل ديناميكي: للعميل أو للمقاول */}
+                      <div className="inline-flex rounded-lg border border-primary/30 bg-card p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditExtrasSide('customer')}
+                          className={cn(
+                            'text-[11px] font-semibold px-3 py-1 rounded-md transition-all',
+                            editExtrasSide === 'customer' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          للعميل (إيراد)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditExtrasSide('contractor')}
+                          className={cn(
+                            'text-[11px] font-semibold px-3 py-1 rounded-md transition-all',
+                            editExtrasSide === 'contractor' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          للمقاول (تكلفة)
+                        </button>
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      {([
-                        { cKey: 'agingCustomer', mKey: 'aging', label: 'تعتيق' },
-                        { cKey: 'overnightCustomer', mKey: 'overnight', label: 'مبيت' },
-                        { cKey: 'transferCustomer', mKey: 'transfer', label: 'تحويلة' },
-                        { cKey: 'dropCustomer', mKey: 'drop', label: 'دروب' },
-                      ] as const).map((row) => (
-                        <div key={row.label} className="space-y-1.5">
-                          <div className="text-[11px] font-semibold text-center">{row.label}</div>
-                          <div>
-                            <label className="text-[10px] text-muted-foreground">للعميل</label>
-                            <Input type="number" value={(ev as any)[row.cKey] ?? ''} onChange={(e) => setEv({ ...ev, [row.cKey]: e.target.value })} placeholder="0" className="tnum h-8" />
-                          </div>
-                          <div>
-                            <label className="text-[10px] text-muted-foreground">للمقاول</label>
-                            <Input type="number" value={(ev as any)[row.mKey] ?? ''} onChange={(e) => setEv({ ...ev, [row.mKey]: e.target.value })} placeholder="0" className="tnum h-8" />
-                          </div>
+                    {(() => {
+                      const rows = [
+                        { customer: 'agingCustomer', contractor: 'aging', label: 'تعتيق' },
+                        { customer: 'overnightCustomer', contractor: 'overnight', label: 'مبيت' },
+                        { customer: 'transferCustomer', contractor: 'transfer', label: 'تحويلة' },
+                        { customer: 'dropCustomer', contractor: 'drop', label: 'دروب' },
+                      ] as const
+                      const fieldKey = (r: typeof rows[number]) => editExtrasSide === 'customer' ? r.customer : r.contractor
+                      return (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          {rows.map((r) => (
+                            <div key={r.label} className="space-y-1">
+                              <label className="text-[11px] font-semibold text-center block">{r.label}</label>
+                              <Input
+                                type="number"
+                                value={(ev as any)[fieldKey(r)] ?? ''}
+                                onChange={(e) => setEv({ ...ev, [fieldKey(r)]: e.target.value })}
+                                placeholder=""
+                                className="tnum h-9"
+                              />
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
+                      )
+                    })()}
                     {(() => {
                       const n = (k: string) => Number((ev as any)[k] ?? 0) || 0
                       const custExtras = n('agingCustomer') + n('overnightCustomer') + n('transferCustomer') + n('dropCustomer')
@@ -2204,11 +2270,11 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                         <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-primary/20 text-center">
                           <div>
                             <div className="text-[10px] text-muted-foreground">إجمالي بنود العميل</div>
-                            <div className="text-xs font-bold tnum num-ltr text-primary">{fmtNum(custExtras)} ج.م</div>
+                            <div className={cn('text-xs font-bold tnum num-ltr', editExtrasSide === 'customer' ? 'text-primary' : 'text-muted-foreground')}>{fmtNum(custExtras)} ج.م</div>
                           </div>
                           <div>
                             <div className="text-[10px] text-muted-foreground">إجمالي بنود المقاول</div>
-                            <div className="text-xs font-bold tnum num-ltr text-muted-foreground">{fmtNum(conExtras)} ج.م</div>
+                            <div className={cn('text-xs font-bold tnum num-ltr', editExtrasSide === 'contractor' ? 'text-primary' : 'text-muted-foreground')}>{fmtNum(conExtras)} ج.م</div>
                           </div>
                           <div>
                             <div className="text-[10px] text-muted-foreground">مكسب البنود</div>
