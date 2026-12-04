@@ -7,7 +7,6 @@ import { listShipments } from '@/lib/server/queries'
 import { assertUniqueDeliveryNumber } from '@/lib/server/receipts'
 import { extractExtras, syncShipmentExtras } from '@/lib/server/shipment-extras-sync'
 import { shipmentFieldVisibility } from '@/lib/server/prices'
-import { normalizeTruckSizes, applyTruckSizes } from '@/lib/server/shipment-truck-sizes'
 
 export const dynamic = 'force-dynamic'
 
@@ -98,8 +97,6 @@ export async function POST(req: Request) {
       for (const k of FK_FIELDS) if (b[k]) data[k] = b[k]
       // تكلفة المقاول: totalSuppliers = المُدخل صريحًا أو تكلفة النقل (اتساق تقرير مستحقات المقاولين)
       data.totalSuppliers = num(b.totalSuppliers) ?? num(b.freightCost) ?? 0
-      // مقاسات الشاحنات الديناميكية — تُخزّن في truckSizes JSON وتُزامن مع ton15/ton3/m6
-      applyTruckSizes(data, normalizeTruckSizes(b.truckSizes), data.truckCount ?? null)
 
       const s = await tx.shipment.create({
         data: {

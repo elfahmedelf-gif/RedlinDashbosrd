@@ -9,7 +9,6 @@ import { reverseJournal } from '@/lib/server/accounting'
 import { assertUniqueDeliveryNumber } from '@/lib/server/receipts'
 import { clearSyncedExtras, extractExtras, extrasFromShipment, extrasTouched, syncShipmentExtras } from '@/lib/server/shipment-extras-sync'
 import { shipmentFieldVisibility } from '@/lib/server/prices'
-import { normalizeTruckSizes, applyTruckSizes } from '@/lib/server/shipment-truck-sizes'
 
 export const dynamic = 'force-dynamic'
 
@@ -95,12 +94,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       // اتساق تكلفة المقاول: تعديل تكلفة النقل يُحدّث totalSuppliers ما لم يُرسل صراحة
       if (data.freightCost !== undefined && data.totalSuppliers === undefined) {
         data.totalSuppliers = data.freightCost
-      }
-
-      // مقاسات الشاحنات الديناميكية — لو اتبعتت truckSizes، حدّثها وزامن ton15/ton3/m6
-      // وحدّث truckCount تلقائيًا (مجموع القيم) ما لم يُرسل صراحة
-      if (b.truckSizes !== undefined) {
-        applyTruckSizes(data, normalizeTruckSizes(b.truckSizes), data.truckCount ?? undefined)
       }
 
       if (!Object.keys(data).length) throw new ApiError(400, 'لا توجد حقول صالحة للتعديل')
