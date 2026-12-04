@@ -783,7 +783,6 @@ export function ShipmentsModule() {
                 {cols.transfer && <th scope="col" className="font-medium px-4 py-3 text-left w-20" title="التحويلة">تحويلة</th>}
                 {cols.drop && <th scope="col" className="font-medium px-4 py-3 text-left w-20" title="الدروب">دروب</th>}
                 {/* أعمدة المبالغ — صلاحية العمود + prices.view */}
-                {cols.customerExtras && <th scope="col" className="font-medium px-4 py-3 text-left w-24" title="مجموع بنود العميل (تعتيق + مبيت + تحويلة + دروب)">بنود العميل</th>}
                 {cols.freight && <th scope="col" className="font-medium px-4 py-3 text-left w-24">نولون العميل</th>}
                 {cols.suppliers && <th scope="col" className="font-medium px-4 py-3 text-left w-24">نولون المقاول</th>}
                 {cols.margin && <th scope="col" className="font-medium px-4 py-3 text-left w-24">هامش الربح</th>}
@@ -902,14 +901,6 @@ export function ShipmentsModule() {
                       {cols.drop && (
                         <td className="px-4 py-3 align-middle text-left tnum whitespace-nowrap cursor-pointer" onClick={() => setSelected(s.id)} title="الدروب">
                           <span className="num-ltr">{s.drop != null ? fmtNum(s.drop) : '-'}</span>
-                        </td>
-                      )}
-                      {cols.customerExtras && (
-                        <td className="px-4 py-3 align-middle text-left font-bold tnum whitespace-nowrap cursor-pointer" onClick={() => setSelected(s.id)} title="بنود العميل (تعتيق + مبيت + تحويلة + دروب)">
-                          {(() => {
-                            const ce = (Number(s.agingCustomer ?? 0) || 0) + (Number(s.overnightCustomer ?? 0) || 0) + (Number(s.transferCustomer ?? 0) || 0) + (Number(s.dropCustomer ?? 0) || 0)
-                            return <span className="num-ltr text-primary">{ce > 0 ? fmtNum(ce) : '-'}</span>
-                          })()}
                         </td>
                       )}
                       {cols.freight && (
