@@ -674,15 +674,6 @@ export function ShipmentsModule() {
                       <div className="text-xs font-medium tnum num-ltr">{s.drop != null ? fmtNum(s.drop) : '-'}</div>
                     </div>
                   )}
-                  {/* بنود العميل (إيراد) — صلاحية العمود + prices.view */}
-                  {cols.customerExtras && (
-                    <div className="min-w-0">
-                      <div className="text-[10px] text-muted-foreground/70">بنود العميل</div>
-                      <div className="text-xs font-bold tnum num-ltr text-primary">
-                        {(() => { const ce = (Number(s.agingCustomer ?? 0) || 0) + (Number(s.overnightCustomer ?? 0) || 0) + (Number(s.transferCustomer ?? 0) || 0) + (Number(s.dropCustomer ?? 0) || 0); return ce > 0 ? `${fmtNum(ce)} ج.م` : '-' })()}
-                      </div>
-                    </div>
-                  )}
                   {/* المبالغ — صلاحية العمود + prices.view */}
                   {cols.freight && (
                     <div className="min-w-0">
@@ -1063,12 +1054,6 @@ export function ShipmentsModule() {
               <div className="rounded-lg bg-card px-2 py-1.5 border border-border/60">
                 <div className="text-[10px] text-muted-foreground">دروب المقاول</div>
                 <div className="text-xs font-bold tnum num-ltr">{fmtNum(totals.drop ?? 0)}</div>
-              </div>
-            )}
-            {cols.customerExtras && (
-              <div className="rounded-lg bg-card px-2 py-1.5 border border-border/60">
-                <div className="text-[10px] text-muted-foreground">بنود العميل</div>
-                <div className="text-xs font-bold tnum num-ltr text-primary">{fmtNum((totals.agingCustomer ?? 0) + (totals.overnightCustomer ?? 0) + (totals.transferCustomer ?? 0) + (totals.dropCustomer ?? 0))}</div>
               </div>
             )}
             {cols.grand && totals.grand != null && (
