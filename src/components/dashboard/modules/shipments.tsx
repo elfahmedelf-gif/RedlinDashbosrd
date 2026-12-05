@@ -1453,12 +1453,12 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
               {/* بنود النقلة الإضافية — بلوك بنود العميل فوق بنود المقاول، كل واحد بعرض كامل */}
               <div className="sm:col-span-2 space-y-3">
                 {/* بلوك بنود العميل (إيراد) — أعلى */}
-                <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-3">
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
                     <HandCoins className="size-4" />
                     بنود العميل (إيراد)
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-3">
                     {([
                       { key: 'agingCustomer', label: 'تعتيق' },
                       { key: 'overnightCustomer', label: 'مبيت' },
@@ -1473,7 +1473,7 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
                           value={(v as any)[r.key] ?? ''}
                           onChange={(e) => setV({ ...v, [r.key]: e.target.value })}
                           placeholder=""
-                          className="tnum h-11 min-h-[44px] min-w-[110px] text-sm"
+                          className="tnum h-11 min-h-[44px] w-full text-sm rounded-[8px]"
                         />
                       </div>
                     ))}
@@ -1489,12 +1489,12 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
                   })()}
                 </div>
                 {/* بلوك بنود المقاول (تكلفة) — أسفل */}
-                <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-3 space-y-3">
+                <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-4 space-y-3">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                     <Truck className="size-4" />
                     بنود المقاول (تكلفة)
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-3">
                     {([
                       { key: 'aging', label: 'تعتيق' },
                       { key: 'overnight', label: 'مبيت' },
@@ -1509,7 +1509,7 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
                           value={(v as any)[r.key] ?? ''}
                           onChange={(e) => setV({ ...v, [r.key]: e.target.value })}
                           placeholder=""
-                          className="tnum h-11 min-h-[44px] min-w-[110px] text-sm"
+                          className="tnum h-11 min-h-[44px] w-full text-sm rounded-[8px]"
                         />
                       </div>
                     ))}
@@ -2315,12 +2315,12 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                   {/* بنود النقلة الإضافية — بلوك بنود العميل فوق بنود المقاول، كل واحد بعرض كامل */}
                   <div className="sm:col-span-2 space-y-3">
                     {/* بلوك بنود العميل (إيراد) — أعلى */}
-                    <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-3">
+                    <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
                         <HandCoins className="size-4" />
                         بنود العميل (إيراد)
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                      <div className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-3">
                         {([
                           { key: 'agingCustomer', label: 'تعتيق' },
                           { key: 'overnightCustomer', label: 'مبيت' },
@@ -2335,7 +2335,7 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                               value={(ev as any)[r.key] ?? ''}
                               onChange={(e) => setEv({ ...ev, [r.key]: e.target.value })}
                               placeholder=""
-                              className="tnum h-11 min-h-[44px] min-w-[110px] text-sm"
+                              className="tnum h-11 min-h-[44px] w-full text-sm rounded-[8px]"
                             />
                           </div>
                         ))}
@@ -2351,12 +2351,12 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                       })()}
                     </div>
                     {/* بلوك بنود المقاول (تكلفة) — أسفل */}
-                    <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-3 space-y-3">
+                    <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-4 space-y-3">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                         <Truck className="size-4" />
                         بنود المقاول (تكلفة)
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                      <div className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-3">
                         {([
                           { key: 'aging', label: 'تعتيق' },
                           { key: 'overnight', label: 'مبيت' },
@@ -2371,7 +2371,7 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                               value={(ev as any)[r.key] ?? ''}
                               onChange={(e) => setEv({ ...ev, [r.key]: e.target.value })}
                               placeholder=""
-                              className="tnum h-11 min-h-[44px] min-w-[110px] text-sm"
+                              className="tnum h-11 min-h-[44px] w-full text-sm rounded-[8px]"
                             />
                           </div>
                         ))}
