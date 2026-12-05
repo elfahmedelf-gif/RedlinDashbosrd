@@ -137,6 +137,151 @@ function emptyCreateForm(): any {
   }
 }
 
+// =========================================================================
+// قسم الشاحنات الديناميكي — صفوف (نوع + عدد + إزالة) بدل الحقول الثابتة
+// التوافق مع البيانات القديمة: كل نوع يُخزَّن في عموده الموجود كما هو
+// (1.5 طن → ton15، 3 طن → ton3، 6 متر → m6) — لا حاجة لأي تعديل على الخادم
+// أو قاعدة البيانات. لإضافة أنواع جديدة مستقبلًا: أضف عمودًا جديدًا ثم سطرًا هنا.
+// =========================================================================
+const TRUCK_TYPE_FIELDS = [
+  { key: 'ton15', label: 'شاحنة 1.5 طن' },
+  { key: 'ton3', label: 'شاحنة 3 طن' },
+  { key: 'm6', label: 'شاحنة 6 متر' },
+] as const
+
+type TruckTypeKey = (typeof TRUCK_TYPE_FIELDS)[number]['key']
+type TruckRow = { type: TruckTypeKey; count: string }
+
+// أول نوع غير مُختار في الصفوف الحالية — لمنع تكرار نفس النوع
+function firstFreeTruckType(rows: TruckRow[]): TruckTypeKey | null {
+  const used = new Set<string>(rows.map((r) => r.type))
+  return TRUCK_TYPE_FIELDS.find((t) => !used.has(t.key))?.key ?? null
+}
+
+// صفوف افتراضية لنموذج الإنشاء — صف واحد بأول نوع متاح وبدون عدد
+function defaultTruckRows(): TruckRow[] {
+  const t = firstFreeTruckType([])
+  return t ? [{ type: t, count: '' }] : []
+}
+
+// تحويل الصفوف الديناميكية إلى حقول الأعمدة الموجودة — يُستدعى عند كل تغيير
+// عدد الشاحنات = مجموع أعداد الصفوف (تلقائي كما طلب المستخدم)
+function truckRowsToFields(rows: TruckRow[]) {
+  const get = (k: TruckTypeKey) => rows.find((r) => r.type === k)?.count ?? ''
+  const sum = rows.reduce((a, r) => a + (Number(r.count) || 0), 0)
+  return {
+    ton15: get('ton15'),
+    ton3: get('ton3'),
+    m6: get('m6'),
+    truckCount: sum > 0 ? String(sum) : '',
+  }
+}
+
+// بناء الصفوف من شحنة محفوظة (نافذة التعديل) — الأعمدة ذات قيمة موجبة تصبح صفوفًا
+// فتظهر الشحنات القديمة بنفس بياناتها تمامًا
+function truckRowsFromShipment(s: { ton15?: number | null; ton3?: number | null; m6?: number | null }): TruckRow[] {
+  const rows: TruckRow[] = TRUCK_TYPE_FIELDS
+    .map((t) => ({ type: t.key, count: String((s as any)[t.key] ?? '') }))
+    .filter((r) => r.count !== '' && Number(r.count) > 0)
+  return rows.length > 0 ? rows : defaultTruckRows()
+}
+
+// قسم الشاحنات — مشترك بين نموذجي الإنشاء والتعديل
+// كل صف: قائمة اختيار النوع (تُعطَّل الأنواع المختارة في الصفوف الأخرى) + حقل عدد + زر إزالة
+// مع زر «إضافة شاحنة» وإجمالي تلقائي لعدد الشاحنات
+function TruckRowsSection({ rows, onChange }: { rows: TruckRow[]; onChange: (next: TruckRow[]) => void }) {
+  const freeType = firstFreeTruckType(rows)
+  const total = rows.reduce((a, r) => a + (Number(r.count) || 0), 0)
+  return (
+    <div className="sm:col-span-2">
+      <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-4 space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <Truck className="size-4" />
+            الشاحنات
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-11 min-h-[44px] px-3"
+            disabled={freeType === null}
+            title={freeType === null ? 'جميع الأنواع مضافة بالفعل' : undefined}
+            onClick={() => { if (freeType) onChange([...rows, { type: freeType, count: '' }]) }}
+          >
+            <Plus className="size-4" /> إضافة شاحنة
+          </Button>
+        </div>
+        {rows.length === 0 && (
+          <div className="text-xs text-muted-foreground py-1">لا توجد شاحنات — اضغط «إضافة شاحنة» لإضافة صف</div>
+        )}
+        <div className="space-y-2.5">
+          {rows.map((row, idx) => (
+            <div key={idx} className="flex items-end gap-2">
+              <div className="flex-1 min-w-0 space-y-1">
+                <label className="text-xs font-medium block">نوع الشاحنة</label>
+                <Select
+                  value={row.type}
+                  onValueChange={(val) => {
+                    const next = [...rows]
+                    next[idx] = { ...next[idx], type: val as TruckTypeKey }
+                    onChange(next)
+                  }}
+                >
+                  <SelectTrigger className="h-11 min-h-[44px] w-full text-sm rounded-[8px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TRUCK_TYPE_FIELDS.map((t) => {
+                      // منع تكرار النوع نفسه — يُعطَّل في بقية الصفوف
+                      const taken = rows.some((r, i) => i !== idx && r.type === t.key)
+                      return (
+                        <SelectItem key={t.key} value={t.key} disabled={taken}>{t.label}</SelectItem>
+                      )
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="w-20 sm:w-24 shrink-0 space-y-1">
+                <label className="text-xs font-medium block">العدد</label>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  placeholder="0"
+                  value={row.count}
+                  onChange={(e) => {
+                    const next = [...rows]
+                    next[idx] = { ...next[idx], count: e.target.value }
+                    onChange(next)
+                  }}
+                  className="tnum h-11 min-h-[44px] w-full text-sm rounded-[8px]"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-11 w-11 min-h-[44px] shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                title="إزالة الشاحنة"
+                aria-label="إزالة الشاحنة"
+                onClick={() => onChange(rows.filter((_, i) => i !== idx))}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          ))}
+        </div>
+        {/* عدد الشاحنات — يُحسب تلقائيًا كمجموع أعداد الصفوف */}
+        <div className="flex items-center justify-between pt-2 border-t border-muted-foreground/20 text-xs">
+          <span className="text-muted-foreground">عدد الشاحنات — إجمالي تلقائي</span>
+          <b className="tnum num-ltr text-foreground">{fmtNum(total)} شاحنة</b>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ShipmentsModule() {
   const { toast } = useToast()
   const { has } = useAuth()
@@ -1208,6 +1353,8 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
   const LOAD_TYPE_OPTIONS = loadTypeItems.map((i) => ({ value: i.key, label: i.label }))
 
   const [v, setV] = React.useState<any>(emptyCreateForm())
+  // صفوف الشاحنات الديناميكية — تُزامَن مع حقول الأعمدة الموجودة (ton15/ton3/m6/truckCount) عند كل تغيير
+  const [truckRows, setTruckRows] = React.useState<TruckRow[]>(defaultTruckRows())
   // بيانات الشحنة المكررة (رقم الديليفري موجود مسبقًا) — لعرض رابط سريع لعرضها
   const [dupInfo, setDupInfo] = React.useState<null | { existingShipmentNo?: string; existingContractor?: string | null }>(null)
   // محرك التسعير التلقائي: تتبّع تعديل المستخدم لحقل النولون + السعر المقترح من جدول النولون
@@ -1218,12 +1365,19 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
   React.useEffect(() => {
     if (open) {
       setV(emptyCreateForm())
+      setTruckRows(defaultTruckRows())
       freightTouchedRef.current = false
       setSuggested(null)
       setErr('')
       setDupInfo(null)
     }
   }, [open])
+
+  // تحديث صفوف الشاحنات + مزامنة فورية إلى حقول الأعمدة الموجودة — حفظ متوافق مع الشحنات القديمة
+  const updateTruckRows = (next: TruckRow[]) => {
+    setTruckRows(next)
+    setV((prev: any) => ({ ...prev, ...truckRowsToFields(next) }))
+  }
 
   // محرك التسعير — يجلب السعر المقترح من جدول النولون (لمن يملك صلاحية الأسعار فقط)
   const lookupQuote = React.useCallback(async (dest: string, lt: string) => {
@@ -1560,24 +1714,8 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
             <label className="text-xs font-medium">عدد القطع</label>
             <Input type="number" value={v.policyQty} onChange={(e) => setV({ ...v, policyQty: e.target.value })} placeholder="0" />
           </div>
-          {/* عدد الشاحنات — عمود Truck + توزيع المقاسات في شيت التوزيع اليومي */}
-          <div>
-            <label className="text-xs font-medium">عدد الشاحنات</label>
-            <Input type="number" value={v.truckCount} onChange={(e) => setV({ ...v, truckCount: e.target.value })} placeholder="" className="tnum" />
-            <div className="text-[10px] text-muted-foreground mt-1">عمود Truck بالشيت — يُجمع تلقائيًا مع المقاسات إن تُرك فارغًا</div>
-          </div>
-          <div>
-            <label className="text-xs font-medium">شاحنات 1.5 طن</label>
-            <Input type="number" value={v.ton15} onChange={(e) => setV({ ...v, ton15: e.target.value })} placeholder="" className="tnum" />
-          </div>
-          <div>
-            <label className="text-xs font-medium">شاحنات 3 طن</label>
-            <Input type="number" value={v.ton3} onChange={(e) => setV({ ...v, ton3: e.target.value })} placeholder="" className="tnum" />
-          </div>
-          <div>
-            <label className="text-xs font-medium">شاحنات 6 متر</label>
-            <Input type="number" value={v.m6} onChange={(e) => setV({ ...v, m6: e.target.value })} placeholder="" className="tnum" />
-          </div>
+          {/* قسم الشاحنات الديناميكي — كل صف نوع + عدد + إزالة، ويُخزَّن في أعمدة المقاسات الموجودة (ton15/ton3/m6) */}
+          <TruckRowsSection rows={truckRows} onChange={updateTruckRows} />
           <div className="sm:col-span-2">
             <label className="text-xs font-medium">ملاحظات</label>
             <Textarea value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} rows={2} />
@@ -1645,6 +1783,13 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
   const [editLoading, setEditLoading] = React.useState(false)
   const [editErr, setEditErr] = React.useState('')
   const [ev, setEv] = React.useState<any>(null)
+  // صفوف الشاحنات الديناميكية في نافذة التعديل — تُبنى من أعمدة المقاسات المحفوظة عند الفتح
+  const [editTruckRows, setEditTruckRows] = React.useState<TruckRow[]>([])
+  // تحديث الصفوف + مزامنة فورية إلى حقول الأعمدة الموجودة — نفس سلوك نموذج الإنشاء
+  const updateEditTruckRows = (next: TruckRow[]) => {
+    setEditTruckRows(next)
+    setEv((prev: any) => (prev ? { ...prev, ...truckRowsToFields(next) } : prev))
+  }
   // إعادة الجدولة لليوم (بتقف تاني يوم) — hook قبل أي early return
   const [rescheduleLoading, setRescheduleLoading] = React.useState(false)
   // حماية من الضغط المكرر — كل عملية تُنفّذ مرة واحدة حتى مع النقر المتكرر
@@ -1825,6 +1970,8 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
         ton15: shipment.ton15 ?? '', ton3: shipment.ton3 ?? '', m6: shipment.m6 ?? '',
       } : {}),
     })
+    // صفوف الشاحنات — تُشتق من الأعمدة المحفوظة للشحنة القديمة فتظهر كما هي (لمن يملك صلاحية الأسعار)
+    setEditTruckRows(canPrices ? truckRowsFromShipment(shipment) : [])
     setEditErr('')
     setEditOpen(true)
   }
@@ -2259,26 +2406,15 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                 <label className="text-xs font-medium">عدد القطع</label>
                 <Input type="number" value={ev.policyQty ?? ''} onChange={(e) => setEv({ ...ev, policyQty: e.target.value })} placeholder="0" />
               </div>
-              <div>
-                <label className="text-xs font-medium">عدد الشاحنات</label>
-                <Input type="number" value={ev.truckCount ?? ''} onChange={(e) => setEv({ ...ev, truckCount: e.target.value })} placeholder="" className="tnum" />
-              </div>
-              {/* توزيع المقاسات — يُعرض/يُحفظ لمن يملك صلاحية الأسعار (الخادم يخفيها عن غيرهم) */}
-              {canPrices && (
-                <>
-                  <div>
-                    <label className="text-xs font-medium">شاحنات 1.5 طن</label>
-                    <Input type="number" value={ev.ton15 ?? ''} onChange={(e) => setEv({ ...ev, ton15: e.target.value })} placeholder="" className="tnum" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium">شاحنات 3 طن</label>
-                    <Input type="number" value={ev.ton3 ?? ''} onChange={(e) => setEv({ ...ev, ton3: e.target.value })} placeholder="" className="tnum" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium">شاحنات 6 متر</label>
-                    <Input type="number" value={ev.m6 ?? ''} onChange={(e) => setEv({ ...ev, m6: e.target.value })} placeholder="" className="tnum" />
-                  </div>
-                </>
+              {/* قسم الشاحنات — ديناميكي لمن يملك صلاحية الأسعار (يُحفظ في أعمدة المقاسات الموجودة)،
+                  وبدون الصلاحية يبقى إدخال عدد الشاحنات اليدوي كما كان — المقاسات لا تُعرض ولا تُحفظ */}
+              {canPrices ? (
+                <TruckRowsSection rows={editTruckRows} onChange={updateEditTruckRows} />
+              ) : (
+                <div>
+                  <label className="text-xs font-medium">عدد الشاحنات</label>
+                  <Input type="number" value={ev.truckCount ?? ''} onChange={(e) => setEv({ ...ev, truckCount: e.target.value })} placeholder="" className="tnum" />
+                </div>
               )}
               {/* المبالغ المالية — تُعرض فقط لمن يملك صلاحية الأسعار */}
               {canPrices && (
