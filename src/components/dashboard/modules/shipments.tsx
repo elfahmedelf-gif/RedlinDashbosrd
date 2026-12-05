@@ -1208,8 +1208,6 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
   const LOAD_TYPE_OPTIONS = loadTypeItems.map((i) => ({ value: i.key, label: i.label }))
 
   const [v, setV] = React.useState<any>(emptyCreateForm())
-  // تبديل ديناميكي لعرض بنود العميل أو بنود المقاول في نموذج الإضافة (للعميل/للمقاول)
-  const [extrasSide, setExtrasSide] = React.useState<'customer' | 'contractor'>('customer')
   // بيانات الشحنة المكررة (رقم الديليفري موجود مسبقًا) — لعرض رابط سريع لعرضها
   const [dupInfo, setDupInfo] = React.useState<null | { existingShipmentNo?: string; existingContractor?: string | null }>(null)
   // محرك التسعير التلقائي: تتبّع تعديل المستخدم لحقل النولون + السعر المقترح من جدول النولون
@@ -1220,7 +1218,6 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
   React.useEffect(() => {
     if (open) {
       setV(emptyCreateForm())
-      setExtrasSide('customer')
       freightTouchedRef.current = false
       setSuggested(null)
       setErr('')
@@ -1453,81 +1450,79 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
                 <label className="text-xs font-medium">أخرى</label>
                 <Input type="number" value={v.other} onChange={(e) => setV({ ...v, other: e.target.value })} placeholder="0" />
               </div>
-              {/* بنود النقلة الإضافية — للعميل (إيراد) وللمقاول (تكلفة) جنبًا إلى جنب */}
-              <div className="sm:col-span-2 space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {/* بلوك بنود العميل (إيراد) */}
-                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-2.5 space-y-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
-                      <HandCoins className="size-3.5" />
-                      بنود العميل (إيراد)
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {([
-                        { key: 'agingCustomer', label: 'تعتيق' },
-                        { key: 'overnightCustomer', label: 'مبيت' },
-                        { key: 'transferCustomer', label: 'تحويلة' },
-                        { key: 'dropCustomer', label: 'دروب' },
-                        { key: 'commissionCustomer', label: 'عمولة' },
-                      ] as const).map((r) => (
-                        <div key={r.key} className="space-y-1">
-                          <label className="text-[10px] font-medium text-center block">{r.label}</label>
-                          <Input
-                            type="number"
-                            value={(v as any)[r.key] ?? ''}
-                            onChange={(e) => setV({ ...v, [r.key]: e.target.value })}
-                            placeholder=""
-                            className="tnum h-9 text-xs"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                    {(() => {
-                      const ce = Number(v.agingCustomer ?? 0) + Number(v.overnightCustomer ?? 0) + Number(v.transferCustomer ?? 0) + Number(v.dropCustomer ?? 0) + Number(v.commissionCustomer ?? 0)
-                      return ce > 0 ? (
-                        <div className="flex items-center justify-between pt-1.5 border-t border-primary/20 text-[11px]">
-                          <span className="text-muted-foreground">إجمالي بنود العميل</span>
-                          <b className="text-primary tnum num-ltr">{fmtNum(ce)} ج.م</b>
-                        </div>
-                      ) : null
-                    })()}
+              {/* بنود النقلة الإضافية — بلوك بنود العميل فوق بنود المقاول، كل واحد بعرض كامل */}
+              <div className="sm:col-span-2 space-y-3">
+                {/* بلوك بنود العميل (إيراد) — أعلى */}
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                    <HandCoins className="size-4" />
+                    بنود العميل (إيراد)
                   </div>
-                  {/* بلوك بنود المقاول (تكلفة) */}
-                  <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-2.5 space-y-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
-                      <Truck className="size-3.5" />
-                      بنود المقاول (تكلفة)
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {([
-                        { key: 'aging', label: 'تعتيق' },
-                        { key: 'overnight', label: 'مبيت' },
-                        { key: 'transfer', label: 'تحويلة' },
-                        { key: 'drop', label: 'دروب' },
-                        { key: 'commission', label: 'عمولة' },
-                      ] as const).map((r) => (
-                        <div key={r.key} className="space-y-1">
-                          <label className="text-[10px] font-medium text-center block">{r.label}</label>
-                          <Input
-                            type="number"
-                            value={(v as any)[r.key] ?? ''}
-                            onChange={(e) => setV({ ...v, [r.key]: e.target.value })}
-                            placeholder=""
-                            className="tnum h-9 text-xs"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                    {(() => {
-                      const ce = Number(v.aging ?? 0) + Number(v.overnight ?? 0) + Number(v.transfer ?? 0) + Number(v.drop ?? 0) + Number(v.commission ?? 0)
-                      return ce > 0 ? (
-                        <div className="flex items-center justify-between pt-1.5 border-t border-muted-foreground/20 text-[11px]">
-                          <span className="text-muted-foreground">إجمالي بنود المقاول</span>
-                          <b className="text-foreground tnum num-ltr">{fmtNum(ce)} ج.م</b>
-                        </div>
-                      ) : null
-                    })()}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                    {([
+                      { key: 'agingCustomer', label: 'تعتيق' },
+                      { key: 'overnightCustomer', label: 'مبيت' },
+                      { key: 'transferCustomer', label: 'تحويلة' },
+                      { key: 'dropCustomer', label: 'دروب' },
+                      { key: 'commissionCustomer', label: 'عمولة' },
+                    ] as const).map((r) => (
+                      <div key={r.key} className="space-y-1">
+                        <label className="text-xs font-medium block">{r.label}</label>
+                        <Input
+                          type="number"
+                          value={(v as any)[r.key] ?? ''}
+                          onChange={(e) => setV({ ...v, [r.key]: e.target.value })}
+                          placeholder=""
+                          className="tnum h-11 min-h-[44px] min-w-[110px] text-sm"
+                        />
+                      </div>
+                    ))}
                   </div>
+                  {(() => {
+                    const ce = Number(v.agingCustomer ?? 0) + Number(v.overnightCustomer ?? 0) + Number(v.transferCustomer ?? 0) + Number(v.dropCustomer ?? 0) + Number(v.commissionCustomer ?? 0)
+                    return ce > 0 ? (
+                      <div className="flex items-center justify-between pt-2 border-t border-primary/20 text-xs">
+                        <span className="text-muted-foreground">إجمالي بنود العميل</span>
+                        <b className="text-primary tnum num-ltr">{fmtNum(ce)} ج.م</b>
+                      </div>
+                    ) : null
+                  })()}
+                </div>
+                {/* بلوك بنود المقاول (تكلفة) — أسفل */}
+                <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-3 space-y-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <Truck className="size-4" />
+                    بنود المقاول (تكلفة)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                    {([
+                      { key: 'aging', label: 'تعتيق' },
+                      { key: 'overnight', label: 'مبيت' },
+                      { key: 'transfer', label: 'تحويلة' },
+                      { key: 'drop', label: 'دروب' },
+                      { key: 'commission', label: 'عمولة' },
+                    ] as const).map((r) => (
+                      <div key={r.key} className="space-y-1">
+                        <label className="text-xs font-medium block">{r.label}</label>
+                        <Input
+                          type="number"
+                          value={(v as any)[r.key] ?? ''}
+                          onChange={(e) => setV({ ...v, [r.key]: e.target.value })}
+                          placeholder=""
+                          className="tnum h-11 min-h-[44px] min-w-[110px] text-sm"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  {(() => {
+                    const ce = Number(v.aging ?? 0) + Number(v.overnight ?? 0) + Number(v.transfer ?? 0) + Number(v.drop ?? 0) + Number(v.commission ?? 0)
+                    return ce > 0 ? (
+                      <div className="flex items-center justify-between pt-2 border-t border-muted-foreground/20 text-xs">
+                        <span className="text-muted-foreground">إجمالي بنود المقاول</span>
+                        <b className="text-foreground tnum num-ltr">{fmtNum(ce)} ج.م</b>
+                      </div>
+                    ) : null
+                  })()}
                 </div>
                 {/* ملخص الإجماليات والربح النهائي — إجمالي العميل − إجمالي المقاول */}
                 {(() => {
@@ -1650,8 +1645,6 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
   const [editLoading, setEditLoading] = React.useState(false)
   const [editErr, setEditErr] = React.useState('')
   const [ev, setEv] = React.useState<any>(null)
-  // تبديل ديناميكي لعرض بنود العميل أو بنود المقاول في نموذج التعديل
-  const [editExtrasSide, setEditExtrasSide] = React.useState<'customer' | 'contractor'>('customer')
   // إعادة الجدولة لليوم (بتقف تاني يوم) — hook قبل أي early return
   const [rescheduleLoading, setRescheduleLoading] = React.useState(false)
   // حماية من الضغط المكرر — كل عملية تُنفّذ مرة واحدة حتى مع النقر المتكرر
@@ -1813,7 +1806,6 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
   // ثم تُسقط بصمت عند الحفظ (تعديل ضائع) — تُصلح الآن بإرسالها فعليًا
   const openEdit = () => {
     if (!shipment) return
-    setEditExtrasSide('customer')
     setEv({
       billNo: shipment.billNo ?? '', recipientName: shipment.recipientName ?? '', deliveryPhones: shipment.deliveryPhones ?? '',
       destination: shipment.destination ?? '', destinationEn: shipment.destinationEn ?? '', routeCode: shipment.routeCode ?? '',
@@ -2320,81 +2312,79 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                     <label className="text-xs font-medium">أخرى</label>
                     <Input type="number" value={ev.other ?? ''} onChange={(e) => setEv({ ...ev, other: e.target.value })} placeholder="0" />
                   </div>
-                  {/* بنود النقلة الإضافية — للعميل (إيراد) وللمقاول (تكلفة) جنبًا إلى جنب */}
-                  <div className="sm:col-span-2 space-y-2.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {/* بلوك بنود العميل (إيراد) */}
-                      <div className="rounded-lg border border-primary/30 bg-primary/5 p-2.5 space-y-2">
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
-                          <HandCoins className="size-3.5" />
-                          بنود العميل (إيراد)
-                        </div>
-                        <div className="grid grid-cols-5 gap-1.5">
-                          {([
-                            { key: 'agingCustomer', label: 'تعتيق' },
-                            { key: 'overnightCustomer', label: 'مبيت' },
-                            { key: 'transferCustomer', label: 'تحويلة' },
-                            { key: 'dropCustomer', label: 'دروب' },
-                            { key: 'commissionCustomer', label: 'عمولة' },
-                          ] as const).map((r) => (
-                            <div key={r.key} className="space-y-1">
-                              <label className="text-[10px] font-medium text-center block">{r.label}</label>
-                              <Input
-                                type="number"
-                                value={(ev as any)[r.key] ?? ''}
-                                onChange={(e) => setEv({ ...ev, [r.key]: e.target.value })}
-                                placeholder=""
-                                className="tnum h-9 text-xs"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                        {(() => {
-                          const ce = Number(ev?.agingCustomer ?? 0) + Number(ev?.overnightCustomer ?? 0) + Number(ev?.transferCustomer ?? 0) + Number(ev?.dropCustomer ?? 0) + Number(ev?.commissionCustomer ?? 0)
-                          return ce > 0 ? (
-                            <div className="flex items-center justify-between pt-1.5 border-t border-primary/20 text-[11px]">
-                              <span className="text-muted-foreground">إجمالي بنود العميل</span>
-                              <b className="text-primary tnum num-ltr">{fmtNum(ce)} ج.م</b>
-                            </div>
-                          ) : null
-                        })()}
+                  {/* بنود النقلة الإضافية — بلوك بنود العميل فوق بنود المقاول، كل واحد بعرض كامل */}
+                  <div className="sm:col-span-2 space-y-3">
+                    {/* بلوك بنود العميل (إيراد) — أعلى */}
+                    <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-3">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                        <HandCoins className="size-4" />
+                        بنود العميل (إيراد)
                       </div>
-                      {/* بلوك بنود المقاول (تكلفة) */}
-                      <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-2.5 space-y-2">
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
-                          <Truck className="size-3.5" />
-                          بنود المقاول (تكلفة)
-                        </div>
-                        <div className="grid grid-cols-5 gap-1.5">
-                          {([
-                            { key: 'aging', label: 'تعتيق' },
-                            { key: 'overnight', label: 'مبيت' },
-                            { key: 'transfer', label: 'تحويلة' },
-                            { key: 'drop', label: 'دروب' },
-                            { key: 'commission', label: 'عمولة' },
-                          ] as const).map((r) => (
-                            <div key={r.key} className="space-y-1">
-                              <label className="text-[10px] font-medium text-center block">{r.label}</label>
-                              <Input
-                                type="number"
-                                value={(ev as any)[r.key] ?? ''}
-                                onChange={(e) => setEv({ ...ev, [r.key]: e.target.value })}
-                                placeholder=""
-                                className="tnum h-9 text-xs"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                        {(() => {
-                          const ce = Number(ev?.aging ?? 0) + Number(ev?.overnight ?? 0) + Number(ev?.transfer ?? 0) + Number(ev?.drop ?? 0) + Number(ev?.commission ?? 0)
-                          return ce > 0 ? (
-                            <div className="flex items-center justify-between pt-1.5 border-t border-muted-foreground/20 text-[11px]">
-                              <span className="text-muted-foreground">إجمالي بنود المقاول</span>
-                              <b className="text-foreground tnum num-ltr">{fmtNum(ce)} ج.م</b>
-                            </div>
-                          ) : null
-                        })()}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                        {([
+                          { key: 'agingCustomer', label: 'تعتيق' },
+                          { key: 'overnightCustomer', label: 'مبيت' },
+                          { key: 'transferCustomer', label: 'تحويلة' },
+                          { key: 'dropCustomer', label: 'دروب' },
+                          { key: 'commissionCustomer', label: 'عمولة' },
+                        ] as const).map((r) => (
+                          <div key={r.key} className="space-y-1">
+                            <label className="text-xs font-medium block">{r.label}</label>
+                            <Input
+                              type="number"
+                              value={(ev as any)[r.key] ?? ''}
+                              onChange={(e) => setEv({ ...ev, [r.key]: e.target.value })}
+                              placeholder=""
+                              className="tnum h-11 min-h-[44px] min-w-[110px] text-sm"
+                            />
+                          </div>
+                        ))}
                       </div>
+                      {(() => {
+                        const ce = Number(ev?.agingCustomer ?? 0) + Number(ev?.overnightCustomer ?? 0) + Number(ev?.transferCustomer ?? 0) + Number(ev?.dropCustomer ?? 0) + Number(ev?.commissionCustomer ?? 0)
+                        return ce > 0 ? (
+                          <div className="flex items-center justify-between pt-2 border-t border-primary/20 text-xs">
+                            <span className="text-muted-foreground">إجمالي بنود العميل</span>
+                            <b className="text-primary tnum num-ltr">{fmtNum(ce)} ج.م</b>
+                          </div>
+                        ) : null
+                      })()}
+                    </div>
+                    {/* بلوك بنود المقاول (تكلفة) — أسفل */}
+                    <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-3 space-y-3">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <Truck className="size-4" />
+                        بنود المقاول (تكلفة)
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                        {([
+                          { key: 'aging', label: 'تعتيق' },
+                          { key: 'overnight', label: 'مبيت' },
+                          { key: 'transfer', label: 'تحويلة' },
+                          { key: 'drop', label: 'دروب' },
+                          { key: 'commission', label: 'عمولة' },
+                        ] as const).map((r) => (
+                          <div key={r.key} className="space-y-1">
+                            <label className="text-xs font-medium block">{r.label}</label>
+                            <Input
+                              type="number"
+                              value={(ev as any)[r.key] ?? ''}
+                              onChange={(e) => setEv({ ...ev, [r.key]: e.target.value })}
+                              placeholder=""
+                              className="tnum h-11 min-h-[44px] min-w-[110px] text-sm"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      {(() => {
+                        const ce = Number(ev?.aging ?? 0) + Number(ev?.overnight ?? 0) + Number(ev?.transfer ?? 0) + Number(ev?.drop ?? 0) + Number(ev?.commission ?? 0)
+                        return ce > 0 ? (
+                          <div className="flex items-center justify-between pt-2 border-t border-muted-foreground/20 text-xs">
+                            <span className="text-muted-foreground">إجمالي بنود المقاول</span>
+                            <b className="text-foreground tnum num-ltr">{fmtNum(ce)} ج.م</b>
+                          </div>
+                        ) : null
+                      })()}
                     </div>
                     {/* ملخص الإجماليات والربح النهائي — إجمالي العميل − إجمالي المقاول */}
                     {(() => {
