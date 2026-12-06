@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import useSWR from 'swr'
-import { Plus, PackageSearch, Filter, X, Search, Printer, ArrowLeft, Trash2, FileSpreadsheet, CheckSquare, Layers, Banknote, Link2, Truck, Pencil, AlertTriangle, HandCoins, TrendingUp } from 'lucide-react'
+import { Plus, PackageSearch, Filter, X, Search, Printer, ArrowLeft, Trash2, FileSpreadsheet, CheckSquare, Layers, Banknote, Link2, Truck, Pencil, AlertTriangle, HandCoins, TrendingUp, Settings2, Eye, EyeOff, Check } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -50,6 +50,8 @@ interface Shipment {
   // حقول شيت التوزيع اليومي: Ship Part + عدد الشاحنات + العامل
   shipPart: string | null; truckCount: number | null; worker: string | null;
   ton15: number | null; ton3: number | null; m6: number | null;
+  // صفوف الشاحنات (نوع + عدد) كـ JSON — الأنواع الديناميكية من جدول TruckType
+  truckRows?: string | null;
   freightCost: number | null; freightTotal: number | null; salePrice: number | null;
   customerPay: number | null; totalSuppliers: number | null;
   aging: number | null; overnight: number | null; returns: number | null; transfer: number | null; drop: number | null;
@@ -138,60 +140,303 @@ function emptyCreateForm(): any {
 }
 
 // =========================================================================
-// قسم الشاحنات الديناميكي — صفوف (نوع + عدد + إزالة) بدل الحقول الثابتة
-// التوافق مع البيانات القديمة: كل نوع يُخزَّن في عموده الموجود كما هو
-// (1.5 طن → ton15، 3 طن → ton3، 6 متر → m6) — لا حاجة لأي تعديل على الخادم
-// أو قاعدة البيانات. لإضافة أنواع جديدة مستقبلًا: أضف عمودًا جديدًا ثم سطرًا هنا.
+// قسم الشاحنات الديناميكي — صفوف (نوع + عدد + إزالة) والأنواع تُقرأ حيًّا من
+// جدول TruckType في قاعدة البيانات (إضافة/تسمية/حذف/إخفاء من زر الترس في القسم).
+// التوافق مع البيانات القديمة: الأنواع الأصلية الثلاثة مرتبطة بأعمدة المقاسات
+// (1.5 طن → ton15، 3 طن → ton3، 6 متر → m6) فتُملأ في أعمدتها عند الحفظ وتبقى
+// التقارير القديمة تعمل، وكل الصفوف تُخزَّن JSON في الشحنة (نوع + عدد) فتعمل
+// الأنواع الجديدة دون أي تعديل على المخطط.
 // =========================================================================
-const TRUCK_TYPE_FIELDS = [
-  { key: 'ton15', label: 'شاحنة 1.5 طن' },
-  { key: 'ton3', label: 'شاحنة 3 طن' },
-  { key: 'm6', label: 'شاحنة 6 متر' },
-] as const
+interface TruckTypeInfo {
+  id: string; name: string; legacyField: string | null; active: boolean; usedCount: number
+}
+type TruckRow = { typeId: string; count: string; name?: string }
 
-type TruckTypeKey = (typeof TRUCK_TYPE_FIELDS)[number]['key']
-type TruckRow = { type: TruckTypeKey; count: string }
+const TRUCK_TYPES_URL = '/api/truck-types'
+// أعمدة المقاسات القديمة — تُملأ من الصفوف المرتبطة بها فقط (توافق التقارير القديمة)
+const TRUCK_LEGACY_FIELDS = ['ton15', 'ton3', 'm6'] as const
 
-// أول نوع غير مُختار في الصفوف الحالية — لمنع تكرار نفس النوع
-function firstFreeTruckType(rows: TruckRow[]): TruckTypeKey | null {
-  const used = new Set<string>(rows.map((r) => r.type))
-  return TRUCK_TYPE_FIELDS.find((t) => !used.has(t.key))?.key ?? null
+// قائمة الأنواع من الخادم — مشتركة بين نماذج الإنشاء/التعديل وإدارة الأنواع
+// (كاش SWR واحد: أي تعديل من نافذة الإدارة ينعكس حيًّا في كل الصفوف المفتوحة)
+function useTruckTypes() {
+  const { data, error, isLoading, mutate } = useSWR<{ items: TruckTypeInfo[] }>(TRUCK_TYPES_URL, fetcher, { revalidateOnFocus: false })
+  return { types: data?.items ?? [], ready: !isLoading && !!data, error, mutate }
+}
+
+function truckTypesById(types: TruckTypeInfo[]) {
+  return new Map(types.map((t) => [t.id, t]))
+}
+
+// أول نوع متاح غير مُختار في الصفوف الحالية — لمنع تكرار نفس النوع
+// (المخفي لا يُعرض للإضافة الجديدة، لكنه يبقى ظاهرًا لو اختير سابقًا في الصفوف)
+function firstFreeTruckType(rows: TruckRow[], types: TruckTypeInfo[]): TruckTypeInfo | null {
+  const used = new Set(rows.map((r) => r.typeId))
+  return types.find((t) => t.active && !used.has(t.id)) ?? null
 }
 
 // صفوف افتراضية لنموذج الإنشاء — صف واحد بأول نوع متاح وبدون عدد
-function defaultTruckRows(): TruckRow[] {
-  const t = firstFreeTruckType([])
-  return t ? [{ type: t, count: '' }] : []
+function defaultTruckRows(types: TruckTypeInfo[]): TruckRow[] {
+  const t = firstFreeTruckType([], types)
+  return t ? [{ typeId: t.id, count: '', name: t.name }] : []
 }
 
-// تحويل الصفوف الديناميكية إلى حقول الأعمدة الموجودة — يُستدعى عند كل تغيير
-// عدد الشاحنات = مجموع أعداد الصفوف (تلقائي كما طلب المستخدم)
-function truckRowsToFields(rows: TruckRow[]) {
-  const get = (k: TruckTypeKey) => rows.find((r) => r.type === k)?.count ?? ''
-  const sum = rows.reduce((a, r) => a + (Number(r.count) || 0), 0)
+// تحويل الصفوف الديناميكية إلى الحقول المخزنة — يُستدعى عند كل تغيير
+// عدد الشاحنات = مجموع أعداد الصفوف (تلقائي) + JSON الصفوف + الأعمدة القديمة للأنواع الأصلية
+function truckRowsToFields(rows: TruckRow[], types: TruckTypeInfo[]) {
+  const byId = truckTypesById(types)
+  const get = (lf: string) => {
+    const r = rows.find((x) => byId.get(x.typeId)?.legacyField === lf)
+    return r && Number(r.count) > 0 ? r.count : ''
+  }
+  const valid = rows.filter((r) => byId.has(r.typeId) && Number(r.count) > 0)
+  const sum = valid.reduce((a, r) => a + (Number(r.count) || 0), 0)
   return {
     ton15: get('ton15'),
     ton3: get('ton3'),
     m6: get('m6'),
     truckCount: sum > 0 ? String(sum) : '',
+    // صفوف النقلة (نوع + عدد) — JSON يتيح أي نوع جديد دون تعديل المخطط،
+    // واسم النوع يُحفظ معه احتياطًا للعرض حتى لو تغيرت القائمة لاحقًا
+    truckRows: JSON.stringify(valid.map((r) => ({ typeId: r.typeId, name: byId.get(r.typeId)?.name ?? r.name ?? '', count: Number(r.count) }))),
   }
 }
 
-// بناء الصفوف من شحنة محفوظة (نافذة التعديل) — الأعمدة ذات قيمة موجبة تصبح صفوفًا
-// فتظهر الشحنات القديمة بنفس بياناتها تمامًا
-function truckRowsFromShipment(s: { ton15?: number | null; ton3?: number | null; m6?: number | null }): TruckRow[] {
-  const rows: TruckRow[] = TRUCK_TYPE_FIELDS
-    .map((t) => ({ type: t.key, count: String((s as any)[t.key] ?? '') }))
-    .filter((r) => r.count !== '' && Number(r.count) > 0)
-  return rows.length > 0 ? rows : defaultTruckRows()
+// بناء الصفوف من شحنة محفوظة (نافذة التعديل):
+// 1) JSON الصفوف المخزن (الشحنات المحفوظة بالقسم الديناميكي) — نوع + عدد كما حُفظت بالضبط
+// 2) الشحنات القديمة — تُشتق من أعمدة المقاسات عبر ربط الأنواع الأصلية فتظهر كما هي
+function truckRowsFromShipment(s: any, types: TruckTypeInfo[]): TruckRow[] {
+  if (s?.truckRows) {
+    try {
+      const parsed = JSON.parse(String(s.truckRows))
+      if (Array.isArray(parsed) && parsed.length) {
+        const rows = parsed
+          .map((r: any) => ({ typeId: String(r?.typeId ?? ''), count: String(r?.count ?? ''), name: String(r?.name ?? '') }))
+          .filter((r: TruckRow) => r.typeId)
+        if (rows.length) return rows
+      }
+    } catch { /* JSON غير صالح — اقرأ من الأعمدة القديمة */ }
+  }
+  const rows: TruckRow[] = []
+  for (const lf of TRUCK_LEGACY_FIELDS) {
+    const v = Number(s?.[lf] ?? 0)
+    if (v > 0) {
+      const t = types.find((x) => x.legacyField === lf)
+      if (t) rows.push({ typeId: t.id, count: String(v), name: t.name })
+    }
+  }
+  return rows.length > 0 ? rows : defaultTruckRows(types)
+}
+
+// نص توزيع الشاحنات للعرض في تفاصيل النقلة — من JSON الصفوف إن وُجد (بأسماء حية
+// من قائمة الأنواع، والاسم المخزن احتياطًا إن حُذف النوع من القائمة) — أو null
+// للشحنات القديمة فتُعرض بتوزيع المقاسات القديم كما هو تمامًا
+function shipmentTruckBreakdown(s: any, types: TruckTypeInfo[]): string | null {
+  if (!s?.truckRows) return null
+  try {
+    const parsed = JSON.parse(String(s.truckRows))
+    if (Array.isArray(parsed) && parsed.length) {
+      const byId = truckTypesById(types)
+      return parsed.map((r: any) => {
+        const name = byId.get(String(r?.typeId))?.name ?? String(r?.name ?? 'شاحنة')
+        return `${name} ×${fmtNum(Number(r?.count) || 0)}`
+      }).join('، ')
+    }
+  } catch { /* تجاهل */ }
+  return null
+}
+
+// =========================================================================
+// إدارة أنواع الشاحنات — إضافة (الاسم فقط) / تغيير الاسم / الحذف / الإخفاء.
+// القاعدة: النوع المستخدم في شحنات محفوظة لا يُحذف — تظهر رسالة واضحة مع عدد
+// الشحنات وخيار «إخفاء بدلًا من الحذف» (يختفي من قوائم الاختيار فقط وتبقى
+// الشحنات القديمة تعرضه كما هو). التغييرات تنعكس حيًّا في كل الصفوف المفتوحة.
+// =========================================================================
+function TruckTypesManageDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const { toast } = useToast()
+  const { confirm: confirmDialog, confirmDelete } = useConfirm()
+  const { types, ready, mutate } = useTruckTypes()
+  const [newName, setNewName] = React.useState('')
+  const [adding, setAdding] = React.useState(false)
+  const [editingId, setEditingId] = React.useState<string | null>(null)
+  const [editName, setEditName] = React.useState('')
+  const [busyId, setBusyId] = React.useState<string | null>(null)
+
+  const addType = async () => {
+    const name = newName.trim()
+    if (!name || adding) return
+    setAdding(true)
+    try {
+      await apiPost(TRUCK_TYPES_URL, { name })
+      toast({ title: `تمت إضافة النوع «${name}» — ظهر في قوائم الاختيار فورًا` })
+      setNewName('')
+      mutate()
+    } catch (e: any) {
+      toast({ title: 'تعذّرت إضافة النوع', description: e.message, variant: 'destructive' })
+    } finally { setAdding(false) }
+  }
+
+  const saveRename = async () => {
+    if (!editingId) return
+    const name = editName.trim()
+    if (!name || busyId === editingId) return
+    setBusyId(editingId)
+    try {
+      await apiPatch(`${TRUCK_TYPES_URL}/${editingId}`, { name })
+      toast({ title: 'تم تغيير الاسم — ظهر في كل الشحنات التي تستخدمه' })
+      setEditingId(null)
+      mutate()
+    } catch (e: any) {
+      toast({ title: 'تعذّر تغيير الاسم', description: e.message, variant: 'destructive' })
+    } finally { setBusyId(null) }
+  }
+
+  const toggleHidden = async (t: TruckTypeInfo) => {
+    if (busyId === t.id) return
+    setBusyId(t.id)
+    try {
+      await apiPatch(`${TRUCK_TYPES_URL}/${t.id}`, { active: !t.active })
+      toast({ title: t.active ? `تم إخفاء «${t.name}» — اختفى من قوائم الاختيار فقط` : `تم إظهار «${t.name}» في قوائم الاختيار` })
+      mutate()
+    } catch (e: any) {
+      toast({ title: 'تعذّر تنفيذ العملية', description: e.message, variant: 'destructive' })
+    } finally { setBusyId(null) }
+  }
+
+  const removeType = async (t: TruckTypeInfo) => {
+    // النوع المستخدم في شحنات محفوظة لا يُحذف — رسالة واضحة + عرض إخفائه بدلًا من الحذف
+    if (t.usedCount > 0) {
+      const ok = await confirmDialog({
+        title: 'لا يمكن حذف هذا النوع',
+        message: `النوع «${t.name}» مستخدم في ${t.usedCount} شحنة محفوظة، وحذفه يفسد عرض الشحنات القديمة.\nيمكنك إخفاؤه بدلًا من حذفه — سيختفي من قوائم الاختيار فقط وتبقى الشحنات القديمة تعرضه كما هو.`,
+        confirmText: 'إخفاء بدلًا من الحذف',
+        variant: 'warning',
+      })
+      if (!ok) return
+      await toggleHidden(t)
+      return
+    }
+    const ok = await confirmDelete({
+      title: 'حذف نوع شاحنة',
+      message: `حذف النوع «${t.name}» نهائيًا؟ لم يُستخدم في أي شحنة محفوظة.`,
+    })
+    if (!ok) return
+    setBusyId(t.id)
+    try {
+      await apiDelete(`${TRUCK_TYPES_URL}/${t.id}`)
+      toast({ title: `تم حذف النوع «${t.name}»` })
+      mutate()
+    } catch (e: any) {
+      // احتياطي: الخادم يرفض حذف النوع المستخدم برسالة عربية واضحة
+      toast({ title: 'تعذّر حذف النوع', description: e.message, variant: 'destructive' })
+    } finally { setBusyId(null) }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>إدارة أنواع الشاحنات</DialogTitle>
+          <DialogDescription>
+            أضف نوعًا جديدًا أو عدّل الأسماء — القائمة تُقرأ حيًّا في كل صفوف الشاحنات. النوع المستخدم في شحنات محفوظة يمكن تغيير اسمه أو إخفاؤه لكن لا يُحذف حفاظًا على الشحنات القديمة.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 py-1">
+          {/* إضافة نوع جديد — الاسم فقط */}
+          <div className="flex items-center gap-2">
+            <Input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addType() } }}
+              placeholder="اسم النوع الجديد — مثال: شاحنة 10 طن"
+              className="h-11 min-h-[44px] text-sm rounded-[8px]"
+              aria-label="اسم النوع الجديد"
+            />
+            <Button onClick={addType} disabled={adding || !newName.trim()} className="h-11 min-h-[44px] shrink-0">
+              <Plus className="size-4" /> إضافة
+            </Button>
+          </div>
+          {/* القائمة — نشطة + مخفية */}
+          <div className="rounded-lg border border-border/60 max-h-72 overflow-y-auto">
+            {!ready && <div className="p-3 text-xs text-muted-foreground">جاري التحميل...</div>}
+            {ready && types.length === 0 && <div className="p-3 text-xs text-muted-foreground">لا توجد أنواع — أضف أول نوع بالأعلى</div>}
+            {types.map((t) => (
+              <div key={t.id} className="flex items-center gap-2 px-3 py-2 border-b last:border-0">
+                {editingId === t.id ? (
+                  <>
+                    <Input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveRename() } }}
+                      className="h-11 min-h-[44px] text-sm rounded-[8px] flex-1 min-w-0"
+                      aria-label="اسم النوع"
+                      autoFocus
+                    />
+                    <Button type="button" variant="outline" size="icon" className="h-11 w-11 min-h-[44px] shrink-0" title="حفظ الاسم" aria-label="حفظ الاسم" disabled={busyId === t.id || !editName.trim()} onClick={saveRename}>
+                      <Check className="size-4" />
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-11 w-11 min-h-[44px] shrink-0" title="إلغاء" aria-label="إلغاء التعديل" onClick={() => setEditingId(null)}>
+                      <X className="size-4" />
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate-1">{t.name}</div>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                        {!t.active && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/60">مخفي</Badge>
+                        )}
+                        {t.usedCount > 0 ? (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0">مستخدم في {t.usedCount} شحنة</Badge>
+                        ) : (
+                          <span className="text-[10px] text-muted-foreground">غير مستخدم</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <Button type="button" variant="ghost" size="icon" className="h-11 w-11 min-h-[44px]" title="تغيير الاسم" aria-label={`تغيير اسم ${t.name}`} onClick={() => { setEditingId(t.id); setEditName(t.name) }}>
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="h-11 w-11 min-h-[44px]" title={t.active ? 'إخفاء من قوائم الاختيار' : 'إظهار في قوائم الاختيار'} aria-label={t.active ? `إخفاء ${t.name}` : `إظهار ${t.name}`} disabled={busyId === t.id} onClick={() => toggleHidden(t)}>
+                        {t.active ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="h-11 w-11 min-h-[44px] text-destructive hover:text-destructive hover:bg-destructive/10" title={t.usedCount > 0 ? 'مستخدم في شحنات — سيُعرض إخفاؤه بدلًا من الحذف' : 'حذف النوع'} aria-label={`حذف ${t.name}`} disabled={busyId === t.id} onClick={() => removeType(t)}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-relaxed">
+            الأنواع المخفية تختفي من قوائم الاختيار فقط وتبقى ظاهرة في الشحنات القديمة المسجَّلة بها. الأنواع الأصلية الثلاثة مرتبطة بأعمدة التقارير القديمة فتُملأ فيها عند الحفظ.
+          </p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>إغلاق</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 // قسم الشاحنات — مشترك بين نموذجي الإنشاء والتعديل
-// كل صف: قائمة اختيار النوع (تُعطَّل الأنواع المختارة في الصفوف الأخرى) + حقل عدد + زر إزالة
-// مع زر «إضافة شاحنة» وإجمالي تلقائي لعدد الشاحنات
-function TruckRowsSection({ rows, onChange }: { rows: TruckRow[]; onChange: (next: TruckRow[]) => void }) {
-  const freeType = firstFreeTruckType(rows)
+// كل صف: قائمة اختيار النوع (تُقرأ حيًّا من جدول الأنواع، وتُعطَّل الأنواع المختارة
+// في الصفوف الأخرى) + حقل عدد + زر إزالة — مع زر «إضافة شاحنة» وزر الترس لإدارة
+// الأنواع، وإجمالي تلقائي لعدد الشاحنات
+function TruckRowsSection({ rows, onChange, types, typesReady, onManage, canManage }: {
+  rows: TruckRow[]
+  onChange: (next: TruckRow[]) => void
+  types: TruckTypeInfo[]
+  typesReady: boolean
+  onManage: () => void
+  canManage: boolean
+}) {
+  const freeType = firstFreeTruckType(rows, types)
   const total = rows.reduce((a, r) => a + (Number(r.count) || 0), 0)
+  // خيارات كل صف: الأنواع النشطة + الأنواع المختارة في الصفوف ولو مخفية (تبقى ظاهرة كما اختيرت)
+  const options = types.filter((t) => t.active || rows.some((r) => r.typeId === t.id))
   return (
     <div className="sm:col-span-2">
       <div className="rounded-lg border border-muted-foreground/30 bg-muted/30 p-4 space-y-3">
@@ -200,20 +445,41 @@ function TruckRowsSection({ rows, onChange }: { rows: TruckRow[]; onChange: (nex
             <Truck className="size-4" />
             الشاحنات
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-11 min-h-[44px] px-3"
-            disabled={freeType === null}
-            title={freeType === null ? 'جميع الأنواع مضافة بالفعل' : undefined}
-            onClick={() => { if (freeType) onChange([...rows, { type: freeType, count: '' }]) }}
-          >
-            <Plus className="size-4" /> إضافة شاحنة
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {canManage && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-11 w-11 min-h-[44px]"
+                title="إدارة أنواع الشاحنات"
+                aria-label="إدارة أنواع الشاحنات"
+                onClick={onManage}
+              >
+                <Settings2 className="size-4" />
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 min-h-[44px] px-3"
+              disabled={!typesReady || freeType === null}
+              title={freeType === null ? 'جميع الأنواع مضافة بالفعل — أضف نوعًا جديدًا من زر الترس' : undefined}
+              onClick={() => { if (freeType) onChange([...rows, { typeId: freeType.id, count: '', name: freeType.name }]) }}
+            >
+              <Plus className="size-4" /> إضافة شاحنة
+            </Button>
+          </div>
         </div>
         {rows.length === 0 && (
-          <div className="text-xs text-muted-foreground py-1">لا توجد شاحنات — اضغط «إضافة شاحنة» لإضافة صف</div>
+          <div className="text-xs text-muted-foreground py-1">
+            {!typesReady
+              ? 'جاري تحميل أنواع الشاحنات...'
+              : types.length === 0
+                ? 'لا توجد أنواع شاحنات — أضف نوعًا من زر الترس'
+                : 'لا توجد شاحنات — اضغط «إضافة شاحنة» لإضافة صف'}
+          </div>
         )}
         <div className="space-y-2.5">
           {rows.map((row, idx) => (
@@ -221,10 +487,11 @@ function TruckRowsSection({ rows, onChange }: { rows: TruckRow[]; onChange: (nex
               <div className="flex-1 min-w-0 space-y-1">
                 <label className="text-xs font-medium block">نوع الشاحنة</label>
                 <Select
-                  value={row.type}
+                  value={row.typeId}
                   onValueChange={(val) => {
                     const next = [...rows]
-                    next[idx] = { ...next[idx], type: val as TruckTypeKey }
+                    const t = types.find((x) => x.id === val)
+                    next[idx] = { ...next[idx], typeId: val, name: t?.name }
                     onChange(next)
                   }}
                 >
@@ -232,13 +499,17 @@ function TruckRowsSection({ rows, onChange }: { rows: TruckRow[]; onChange: (nex
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {TRUCK_TYPE_FIELDS.map((t) => {
+                    {options.map((t) => {
                       // منع تكرار النوع نفسه — يُعطَّل في بقية الصفوف
-                      const taken = rows.some((r, i) => i !== idx && r.type === t.key)
+                      const taken = rows.some((r, i) => i !== idx && r.typeId === t.id)
                       return (
-                        <SelectItem key={t.key} value={t.key} disabled={taken}>{t.label}</SelectItem>
+                        <SelectItem key={t.id} value={t.id} disabled={taken}>{t.name}</SelectItem>
                       )
                     })}
+                    {/* نوع مختار لم يعد في القائمة (حُذف من جهاز آخر مثلًا) — يظهر كما هو لتعديل عدده */}
+                    {row.typeId && !options.some((t) => t.id === row.typeId) && (
+                      <SelectItem value={row.typeId}>{row.name || 'نوع غير متوفر'}</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -1351,10 +1622,17 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
   const { data: warehousesRes } = useSWR<{ items: any[] }>('/api/warehouses', fetcher)
   const { items: loadTypeItems } = useLookup('load_type')
   const LOAD_TYPE_OPTIONS = loadTypeItems.map((i) => ({ value: i.key, label: i.label }))
+  // صلاحية إدارة أنواع الشاحنات — نفس من يملك إنشاء/تعديل الشحنات
+  const { has } = useAuth()
+  // أنواع الشاحنات من قاعدة البيانات — تُقرأ حيًّا في كل صفوف القسم
+  const { types: truckTypes, ready: truckTypesReady } = useTruckTypes()
+  const [manageTypesOpen, setManageTypesOpen] = React.useState(false)
 
   const [v, setV] = React.useState<any>(emptyCreateForm())
-  // صفوف الشاحنات الديناميكية — تُزامَن مع حقول الأعمدة الموجودة (ton15/ton3/m6/truckCount) عند كل تغيير
-  const [truckRows, setTruckRows] = React.useState<TruckRow[]>(defaultTruckRows())
+  // صفوف الشاحنات الديناميكية — تُزامَن مع الحقول المخزنة (ton15/ton3/m6/truckCount/truckRows) عند كل تغيير
+  const [truckRows, setTruckRows] = React.useState<TruckRow[]>([])
+  // بناء الصف الافتراضي بعد تحميل الأنواع من قاعدة البيانات (مرة واحدة لكل فتح)
+  const truckRowsInitRef = React.useRef(false)
   // بيانات الشحنة المكررة (رقم الديليفري موجود مسبقًا) — لعرض رابط سريع لعرضها
   const [dupInfo, setDupInfo] = React.useState<null | { existingShipmentNo?: string; existingContractor?: string | null }>(null)
   // محرك التسعير التلقائي: تتبّع تعديل المستخدم لحقل النولون + السعر المقترح من جدول النولون
@@ -1365,7 +1643,8 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
   React.useEffect(() => {
     if (open) {
       setV(emptyCreateForm())
-      setTruckRows(defaultTruckRows())
+      setTruckRows([])
+      truckRowsInitRef.current = false
       freightTouchedRef.current = false
       setSuggested(null)
       setErr('')
@@ -1373,10 +1652,17 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
     }
   }, [open])
 
-  // تحديث صفوف الشاحنات + مزامنة فورية إلى حقول الأعمدة الموجودة — حفظ متوافق مع الشحنات القديمة
+  // الصف الافتراضي (أول نوع متاح من قاعدة البيانات) بعد تحميل القائمة
+  React.useEffect(() => {
+    if (!open || truckRowsInitRef.current || !truckTypesReady) return
+    setTruckRows(defaultTruckRows(truckTypes))
+    truckRowsInitRef.current = true
+  }, [open, truckTypesReady, truckTypes])
+
+  // تحديث صفوف الشاحنات + مزامنة فورية إلى الحقول المخزنة — حفظ متوافق مع الشحنات القديمة
   const updateTruckRows = (next: TruckRow[]) => {
     setTruckRows(next)
-    setV((prev: any) => ({ ...prev, ...truckRowsToFields(next) }))
+    setV((prev: any) => ({ ...prev, ...truckRowsToFields(next, truckTypes) }))
   }
 
   // محرك التسعير — يجلب السعر المقترح من جدول النولون (لمن يملك صلاحية الأسعار فقط)
@@ -1714,8 +2000,16 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
             <label className="text-xs font-medium">عدد القطع</label>
             <Input type="number" value={v.policyQty} onChange={(e) => setV({ ...v, policyQty: e.target.value })} placeholder="0" />
           </div>
-          {/* قسم الشاحنات الديناميكي — كل صف نوع + عدد + إزالة، ويُخزَّن في أعمدة المقاسات الموجودة (ton15/ton3/m6) */}
-          <TruckRowsSection rows={truckRows} onChange={updateTruckRows} />
+          {/* قسم الشاحنات الديناميكي — الأنواع من قاعدة البيانات (إدارة الأنواع من زر الترس)،
+              وتُحفظ JSON في الشحنة + الأعمدة القديمة للأنواع الأصلية */}
+          <TruckRowsSection
+            rows={truckRows}
+            onChange={updateTruckRows}
+            types={truckTypes}
+            typesReady={truckTypesReady}
+            onManage={() => setManageTypesOpen(true)}
+            canManage={has('shipments.create') || has('shipments.edit')}
+          />
           <div className="sm:col-span-2">
             <label className="text-xs font-medium">ملاحظات</label>
             <Textarea value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} rows={2} />
@@ -1745,6 +2039,8 @@ function ShipmentCreateDialog({ open, onOpenChange, onCreated, onViewExisting }:
           <Button onClick={submit} disabled={loading || !v.recipientName || !v.contractorId}>{loading ? 'جاري الحفظ...' : 'حفظ الشحنة'}</Button>
         </DialogFooter>
       </DialogContent>
+      {/* إدارة أنواع الشاحنات — تُفتح من زر الترس في قسم الشاحنات */}
+      <TruckTypesManageDialog open={manageTypesOpen} onOpenChange={setManageTypesOpen} />
     </Dialog>
   )
 }
@@ -1771,6 +2067,9 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
   const { data: editBranches } = useSWR<{ items: any[] }>('/api/branches', fetcher)
   const { data: editWarehouses } = useSWR<{ items: any[] }>('/api/warehouses', fetcher)
   const { items: editLoadTypes } = useLookup('load_type')
+  // أنواع الشاحنات من قاعدة البيانات — لصفوف التعديل وعرض توزيع الشاحنات في التفاصيل
+  const { types: truckTypes, ready: truckTypesReady } = useTruckTypes()
+  const [manageTypesOpen, setManageTypesOpen] = React.useState(false)
   const [statusOpen, setStatusOpen] = React.useState(false)
   const [newStatus, setNewStatus] = React.useState('')
   const [statusNotes, setStatusNotes] = React.useState('')
@@ -1783,13 +2082,21 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
   const [editLoading, setEditLoading] = React.useState(false)
   const [editErr, setEditErr] = React.useState('')
   const [ev, setEv] = React.useState<any>(null)
-  // صفوف الشاحنات الديناميكية في نافذة التعديل — تُبنى من أعمدة المقاسات المحفوظة عند الفتح
+  // صفوف الشاحنات الديناميكية في نافذة التعديل — تُبنى من JSON الصفوف أو أعمدة
+  // المقاسات المحفوظة بعد تحميل قائمة الأنواع من قاعدة البيانات
   const [editTruckRows, setEditTruckRows] = React.useState<TruckRow[]>([])
-  // تحديث الصفوف + مزامنة فورية إلى حقول الأعمدة الموجودة — نفس سلوك نموذج الإنشاء
+  const editTruckRowsInitRef = React.useRef(false)
+  // تحديث الصفوف + مزامنة فورية إلى الحقول المخزنة — نفس سلوك نموذج الإنشاء
   const updateEditTruckRows = (next: TruckRow[]) => {
     setEditTruckRows(next)
-    setEv((prev: any) => (prev ? { ...prev, ...truckRowsToFields(next) } : prev))
+    setEv((prev: any) => (prev ? { ...prev, ...truckRowsToFields(next, truckTypes) } : prev))
   }
+  React.useEffect(() => {
+    if (!editOpen) { editTruckRowsInitRef.current = false; return }
+    if (editTruckRowsInitRef.current || !truckTypesReady || !shipment) return
+    if (canPrices) setEditTruckRows(truckRowsFromShipment(shipment, truckTypes))
+    editTruckRowsInitRef.current = true
+  }, [editOpen, truckTypesReady, shipment, canPrices, truckTypes])
   // إعادة الجدولة لليوم (بتقف تاني يوم) — hook قبل أي early return
   const [rescheduleLoading, setRescheduleLoading] = React.useState(false)
   // حماية من الضغط المكرر — كل عملية تُنفّذ مرة واحدة حتى مع النقر المتكرر
@@ -1970,8 +2277,9 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
         ton15: shipment.ton15 ?? '', ton3: shipment.ton3 ?? '', m6: shipment.m6 ?? '',
       } : {}),
     })
-    // صفوف الشاحنات — تُشتق من الأعمدة المحفوظة للشحنة القديمة فتظهر كما هي (لمن يملك صلاحية الأسعار)
-    setEditTruckRows(canPrices ? truckRowsFromShipment(shipment) : [])
+    // صفوف الشاحنات — تُبنى تلقائيًا بعد تحميل قائمة الأنواع (JSON الصفوف أو الأعمدة القديمة)
+    setEditTruckRows([])
+    editTruckRowsInitRef.current = false
     setEditErr('')
     setEditOpen(true)
   }
@@ -2123,7 +2431,13 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
               label="عدد الشاحنات"
               value={fmtNum(shipment.truckCount ?? (((shipment.ton15 ?? 0) + (shipment.ton3 ?? 0) + (shipment.m6 ?? 0)) || null))}
             />
-            <Row label="توزيع المقاسات (1.5ط / 3ط / 6م)" value={`${fmtNum(shipment.ton15)} / ${fmtNum(shipment.ton3)} / ${fmtNum(shipment.m6)}`} />
+            {/* الشاحنات — أسماء وعدد من صفوف النقلة المخزنة (الأنواع الديناميكية)؛
+                الشحنات القديمة بدون JSON تُعرض بتوزيع المقاسات القديم كما هي تمامًا */}
+            {(() => {
+              const breakdown = shipmentTruckBreakdown(shipment, truckTypes)
+              if (breakdown) return <Row label="الشاحنات (الأنواع)" value={breakdown} />
+              return <Row label="توزيع المقاسات (1.5ط / 3ط / 6م)" value={`${fmtNum(shipment.ton15)} / ${fmtNum(shipment.ton3)} / ${fmtNum(shipment.m6)}`} />
+            })()}
           </CardContent>
         </Card>
       </div>
@@ -2406,10 +2720,18 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
                 <label className="text-xs font-medium">عدد القطع</label>
                 <Input type="number" value={ev.policyQty ?? ''} onChange={(e) => setEv({ ...ev, policyQty: e.target.value })} placeholder="0" />
               </div>
-              {/* قسم الشاحنات — ديناميكي لمن يملك صلاحية الأسعار (يُحفظ في أعمدة المقاسات الموجودة)،
-                  وبدون الصلاحية يبقى إدخال عدد الشاحنات اليدوي كما كان — المقاسات لا تُعرض ولا تُحفظ */}
+              {/* قسم الشاحنات — ديناميكي بأنواع قاعدة البيانات لمن يملك صلاحية الأسعار
+                  (يُحفظ JSON في الشحنة + الأعمدة القديمة للأنواع الأصلية)، وبدون الصلاحية
+                  يبقى إدخال عدد الشاحنات اليدوي كما كان — المقاسات لا تُعرض ولا تُحفظ */}
               {canPrices ? (
-                <TruckRowsSection rows={editTruckRows} onChange={updateEditTruckRows} />
+                <TruckRowsSection
+                  rows={editTruckRows}
+                  onChange={updateEditTruckRows}
+                  types={truckTypes}
+                  typesReady={truckTypesReady}
+                  onManage={() => setManageTypesOpen(true)}
+                  canManage={has('shipments.create') || has('shipments.edit')}
+                />
               ) : (
                 <div>
                   <label className="text-xs font-medium">عدد الشاحنات</label>
@@ -2602,6 +2924,8 @@ function ShipmentDetail({ id, onBack, onChanged }: { id: string; onBack: () => v
 
       {/* Waybill print */}
       <WaybillPrint shipment={shipment} open={waybillOpen} onOpenChange={setWaybillOpen} />
+      {/* إدارة أنواع الشاحنات — تُفتح من زر الترس في قسم الشاحنات بنافذة التعديل */}
+      <TruckTypesManageDialog open={manageTypesOpen} onOpenChange={setManageTypesOpen} />
     </div>
   )
 }

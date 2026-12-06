@@ -7,6 +7,7 @@ import { listShipments } from '@/lib/server/queries'
 import { assertUniqueDeliveryNumber } from '@/lib/server/receipts'
 import { extractExtras, syncShipmentExtras } from '@/lib/server/shipment-extras-sync'
 import { shipmentFieldVisibility } from '@/lib/server/prices'
+import { resolveTruckRowsInput } from '@/lib/server/truck-types'
 
 export const dynamic = 'force-dynamic'
 
@@ -95,6 +96,13 @@ export async function POST(req: Request) {
       if (b.recipientName != null) { data.recipientName = String(b.recipientName); data.shipToParty = data.shipToParty ?? String(b.recipientName) }
       for (const k of NUMERIC_FIELDS) if (b[k] !== undefined && b[k] !== null && b[k] !== '') data[k] = num(b[k]) ?? 0
       for (const k of FK_FIELDS) if (b[k]) data[k] = b[k]
+      // صفوف الشاحنات (نوع + عدد) — تُحوَّل لقيم الأعمدة: الأنواع الأصلية تُملأ في
+      // أعمدتها القديمة (ton15/ton3/m6) لتبقى التقارير القديمة تعمل، وكل الصفوف
+      // تُخزَّن JSON في truckRows فتعمل الأنواع الجديدة دون تعديل المخطط
+      if (b.truckRows !== undefined) {
+        const rowsData = await resolveTruckRowsInput(tx, b.truckRows)
+        Object.assign(data, rowsData)
+      }
       // تكلفة المقاول: totalSuppliers = المُدخل صريحًا أو تكلفة النقل (اتساق تقرير مستحقات المقاولين)
       data.totalSuppliers = num(b.totalSuppliers) ?? num(b.freightCost) ?? 0
 

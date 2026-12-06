@@ -9,6 +9,7 @@ import { reverseJournal } from '@/lib/server/accounting'
 import { assertUniqueDeliveryNumber } from '@/lib/server/receipts'
 import { clearSyncedExtras, extractExtras, extrasFromShipment, extrasTouched, syncShipmentExtras } from '@/lib/server/shipment-extras-sync'
 import { shipmentFieldVisibility } from '@/lib/server/prices'
+import { resolveTruckRowsInput } from '@/lib/server/truck-types'
 
 export const dynamic = 'force-dynamic'
 
@@ -84,6 +85,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         const v = b[k] === '' || b[k] === null ? null : Number(b[k]) || 0
         if (v != null && v < 0) throw new ApiError(400, `القيمة في «${k}» لا يمكن أن تكون سالبة — أدخل مبلغًا صحيحًا`)
         data[k] = v
+      }
+      // صفوف الشاحنات (نوع + عدد) — تُحوَّل لقيم الأعمدة عند إرسالها فقط:
+      // الأنواع الأصلية تُملأ في أعمدتها القديمة (ton15/ton3/m6) وكل الصفوف تُخزَّن
+      // JSON في truckRows. عدم إرسالها (مثل تعديل عدد الشاحنات اليدوي بدون صلاحية
+      // الأسعار) يترك القيم المخزنة كما هي تمامًا.
+      if (b.truckRows !== undefined) {
+        const rowsData = await resolveTruckRowsInput(tx, b.truckRows)
+        Object.assign(data, rowsData)
       }
 
       // رقم الديليفري فريد على مستوى النظام — تحقق عند تغييره

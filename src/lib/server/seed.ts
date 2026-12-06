@@ -9,6 +9,7 @@ import { db } from '@/lib/db'
 import { hashPassword, parsePerms } from './passwords'
 import { VOUCHER_TYPES } from '../voucher-catalog'
 import { syncPermissionsCatalog } from './perm-sync'
+import { ensureTruckTypes } from './truck-types'
 
 let seedPromise: Promise<void> | null = null
 
@@ -139,6 +140,13 @@ export async function ensureSeeded(): Promise<void> {
       await seedShipmentStatusLookups()
     } catch (e) {
       console.warn('[seed] فشلت مزامنة قوائم حالات الشحنات:', (e as Error)?.message)
+    }
+    // أنواع الشاحنات الأصلية الثلاثة (idempotent) — تُزرع على القواعد القائمة أيضًا
+    // (شاحنة 1.5 طن / 3 طن / 6 متر — مرتبطة بأعمدة ton15/ton3/m6 القديمة)
+    try {
+      await ensureTruckTypes()
+    } catch (e) {
+      console.warn('[seed] فشل زرع أنواع الشاحنات:', (e as Error)?.message)
     }
   })()
   seedPromise.catch(() => { seedPromise = null })
