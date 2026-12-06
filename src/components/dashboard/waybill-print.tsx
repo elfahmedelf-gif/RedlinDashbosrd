@@ -5,6 +5,7 @@ import { Printer, X, Truck } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { fmtNum, fmtDate } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { PrintStage, usePrintModal } from './print-stage'
 
 // ---------------------------------------------------------------------------
@@ -93,13 +94,87 @@ function Field({ label, value, mono, ltr }: { label: string; value?: string | nu
   )
 }
 
+// ---------------------------------------------------------------------------
+// الشاحنات في البوليصة — من صفوف الشحنة المخزنة (نوع + عدد) JSON، وللشحنات
+// الأقدم تُشتق من أعمدة المقاسات القديمة (ton15/ton3/m6) فتعرض كما هي.
+// ---------------------------------------------------------------------------
+interface WaybillTruckRow { name: string; count: number }
+
+const LEGACY_TRUCK_LABELS: Record<string, string> = {
+  ton15: 'شاحنة 1.5 طن',
+  ton3: 'شاحنة 3 طن',
+  m6: 'شاحنة 6 متر',
+}
+
+function waybillTruckRows(s: any): WaybillTruckRow[] {
+  if (s?.truckRows) {
+    try {
+      const parsed = JSON.parse(String(s.truckRows))
+      if (Array.isArray(parsed)) {
+        const rows = parsed
+          .map((r: any) => ({ name: String(r?.name ?? '').trim(), count: Number(r?.count) || 0 }))
+          .filter((r: WaybillTruckRow) => r.name && r.count > 0)
+        if (rows.length) return rows
+      }
+    } catch { /* JSON غير صالح — اقرأ من الأعمدة القديمة */ }
+  }
+  const rows: WaybillTruckRow[] = []
+  for (const [lf, label] of Object.entries(LEGACY_TRUCK_LABELS)) {
+    const v = Number(s?.[lf] ?? 0)
+    if (v > 0) rows.push({ name: label, count: v })
+  }
+  return rows
+}
+
+/** صيغة عربية سليمة لعدد الشاحنات (واحدة/اثنتان/3-10 جمع/11+ مفرد) */
+function truckTotalLabel(count: number): string {
+  if (count === 1) return 'شاحنة واحدة'
+  if (count === 2) return 'شاحنتان'
+  if (count >= 3 && count <= 10) return `${fmtNum(count)} شاحنات`
+  return `${fmtNum(count)} شاحنة`
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
 /** محتوى البوليصة المشترك بين معاينة الشاشة ومنصة الطباعة */
 function WaybillContent({ shipment }: { shipment: any }) {
   const customerName = shipment.customer?.name || shipment.recipientName || '-'
   const contractorName = shipment.contractor?.name || '-'
   const size = shipment.loadType === '1.5TON' ? '1.5 طن' : shipment.loadType === '3TON' ? '3 طن' : shipment.loadType === '6M' ? '6 متر' : shipment.loadType ?? '-'
-  const margin = (Number(shipment.freightTotal ?? 0)) - (Number(shipment.totalSuppliers ?? 0))
   const codAmount = Number(shipment.freightTotal ?? 0)
+  // ------------------------------------------------------------------------
+  // الملخص المالي بنفس إجماليات صفحة الشحنات (نفس صيغة الخادم):
+  //   إجمالي العميل   = نولون العميل + بنود العميل (تعتيق/مبيت/تحويلة/دروب/عمولة)
+  //   إجمالي المقاول = نولون المقاول + بنود المقاول
+  //   صافي ربح النقلة = إجمالي العميل − إجمالي المقاول (هامش واحد فقط — سالب أحمر)
+  // ------------------------------------------------------------------------
+  const n0 = (x: any) => (Number(x ?? 0) || 0)
+  const customerFreight = n0(shipment.freightTotal ?? shipment.freightCost)
+  const customerItems = [
+    { label: 'تعتيق العميل', value: n0(shipment.agingCustomer) },
+    { label: 'مبيت العميل', value: n0(shipment.overnightCustomer) },
+    { label: 'تحويلة العميل', value: n0(shipment.transferCustomer) },
+    { label: 'دروب العميل', value: n0(shipment.dropCustomer) },
+    { label: 'عمولة العميل', value: n0(shipment.commissionCustomer) },
+  ].filter((x) => x.value !== 0)
+  const customerTotal = round2(customerFreight + customerItems.reduce((a, x) => a + x.value, 0))
+  const contractorFreight = n0(shipment.totalSuppliers ?? shipment.freightCost)
+  const contractorItems = [
+    { label: 'تعتيق المقاول', value: n0(shipment.aging) },
+    { label: 'مبيت المقاول', value: n0(shipment.overnight) },
+    { label: 'تحويلة المقاول', value: n0(shipment.transfer) },
+    { label: 'دروب المقاول', value: n0(shipment.drop) },
+    { label: 'عمولة المقاول', value: n0(shipment.commission) },
+  ].filter((x) => x.value !== 0)
+  const contractorTotal = round2(contractorFreight + contractorItems.reduce((a, x) => a + x.value, 0))
+  const netProfit = round2(customerTotal - contractorTotal)
+  // صفوف الشاحنات (نوع + عدد) وإجمالي عدد الشاحنات
+  const trucks = waybillTruckRows(shipment)
+  const trucksTotal = trucks.reduce((a, t) => a + t.count, 0) || n0(shipment.truckCount)
+  // عدد صفوف جدول الملخص المالي (لمدد خلية طريقة الدفع على اليمين)
+  const finRows = 6 + customerItems.length + contractorItems.length
   const paymentMethod = shipment.collectionStatus === 'collected'
     ? 'تم التحصيل'
     : shipment.collectionStatus === 'cod'
@@ -144,13 +219,13 @@ function WaybillContent({ shipment }: { shipment: any }) {
           {shipment.billNo && <div className="text-[10px] text-slate-500 mt-0.5">رقم الدفتر: {shipment.billNo}</div>}
           <div className="text-[10px] text-slate-400 mt-0.5">تاريخ الإصدار: {today}</div>
           <div className="mt-2 inline-block border border-slate-300 rounded p-1 bg-white">
-            <Barcode value={shipment.shipmentNo ?? 'SH-00000'} height={44} />
+            <Barcode value={shipment.shipmentNo ?? 'SH-00000'} height={40} />
           </div>
         </div>
       </div>
 
       {/* ============ شبكة البيانات الرئيسية (Sender + Recipient) ============ */}
-      <div className="grid grid-cols-2 gap-3 my-4">
+      <div className="grid grid-cols-2 gap-3 my-3">
         {/* بطاقة الراسل / العميل */}
         <PartyBox title="بيانات الراسل (العميل)" titleEn="Sender">
           <div className="text-sm font-extrabold text-slate-900 mb-1">{customerName}</div>
@@ -171,7 +246,7 @@ function WaybillContent({ shipment }: { shipment: any }) {
       </div>
 
       {/* ============ تفاصيل الشحنة والتشغيل ============ */}
-      <div className="my-4">
+      <div className="my-3">
         <div className="text-xs font-bold text-slate-700 mb-1.5 pb-1 border-b-2 border-slate-300">
           تفاصيل الشحنة والتشغيل (Shipment & Logistics Details)
         </div>
@@ -187,25 +262,48 @@ function WaybillContent({ shipment }: { shipment: any }) {
           </thead>
           <tbody>
             <tr>
-              <td className="border border-slate-400 px-2 py-2">
+              <td className="border border-slate-400 px-2 py-1.5">
                 {shipment.shipToParty || shipment.recipientName || customerName}
                 {shipment.notes && <div className="text-[10px] text-slate-500 mt-0.5">ملاحظات: {shipment.notes}</div>}
               </td>
-              <td className="border border-slate-400 px-2 py-2 text-center font-mono">{fmtNum(shipment.policyQty ?? 1)}</td>
-              <td className="border border-slate-400 px-2 py-2 text-center">{size}</td>
-              <td className="border border-slate-400 px-2 py-2 font-bold">{contractorName}</td>
-              <td className="border border-slate-400 px-2 py-2">{shipment.courier?.name ?? '-'}</td>
+              <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">{fmtNum(shipment.policyQty ?? 1)}</td>
+              <td className="border border-slate-400 px-2 py-1.5 text-center">{size}</td>
+              <td className="border border-slate-400 px-2 py-1.5 font-bold">{contractorName}</td>
+              <td className="border border-slate-400 px-2 py-1.5">{shipment.courier?.name ?? '-'}</td>
             </tr>
-            {/* صفوف تعبئة لتبدو البوليصة كاملة */}
-            {Array.from({ length: 1 }).map((_, i) => (
-              <tr key={i}>
-                <td className="border border-slate-400 px-2 py-2 text-slate-300">—</td>
-                <td className="border border-slate-400 px-2 py-2 text-center text-slate-300">—</td>
-                <td className="border border-slate-400 px-2 py-2 text-center text-slate-300">—</td>
-                <td className="border border-slate-400 px-2 py-2 text-slate-300">—</td>
-                <td className="border border-slate-400 px-2 py-2 text-slate-300">—</td>
+            {/* صفوف الشاحنات من بيانات النقلة المحفوظة (نوع × العدد) + إجمالي عدد الشاحنات */}
+            {trucks.length > 0 ? (
+              <>
+                <tr>
+                  <td className="border border-slate-400 px-2 py-1.5 font-bold bg-slate-50 whitespace-nowrap">الشاحنات</td>
+                  <td className="border border-slate-400 px-2 py-1.5 font-bold" colSpan={4}>
+                    {trucks.map((t) => `${t.name} ×${fmtNum(t.count)}`).join('، ')}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="border border-slate-400 px-2 py-1.5 font-bold bg-slate-50 whitespace-nowrap">إجمالي عدد الشاحنات</td>
+                  <td className="border border-slate-400 px-2 py-1.5" colSpan={4}>
+                    <span className="font-extrabold tnum">{truckTotalLabel(trucksTotal)}</span>
+                  </td>
+                </tr>
+              </>
+            ) : trucksTotal > 0 ? (
+              <tr>
+                <td className="border border-slate-400 px-2 py-1.5 font-bold bg-slate-50 whitespace-nowrap">إجمالي عدد الشاحنات</td>
+                <td className="border border-slate-400 px-2 py-1.5" colSpan={4}>
+                  <span className="font-extrabold tnum">{truckTotalLabel(trucksTotal)}</span>
+                </td>
               </tr>
-            ))}
+            ) : (
+              /* صف تعبئة لتبدو البوليصة كاملة حين لا توجد بيانات شاحنات */
+              <tr>
+                <td className="border border-slate-400 px-2 py-1.5 text-slate-300">—</td>
+                <td className="border border-slate-400 px-2 py-1.5 text-center text-slate-300">—</td>
+                <td className="border border-slate-400 px-2 py-1.5 text-center text-slate-300">—</td>
+                <td className="border border-slate-400 px-2 py-1.5 text-slate-300">—</td>
+                <td className="border border-slate-400 px-2 py-1.5 text-slate-300">—</td>
+              </tr>
+            )}
           </tbody>
         </table>
         {/* تفاصيل إضافية */}
@@ -218,43 +316,71 @@ function WaybillContent({ shipment }: { shipment: any }) {
       </div>
 
       {/* ============ الملخص المالي والتحصيل (Financial Summary Box) ============ */}
-      <div className="my-4">
+      <div className="my-3">
         <div className="text-xs font-bold text-slate-700 mb-1.5 pb-1 border-b-2 border-slate-300">
           الملخص المالي والتحصيل (Financial Summary)
         </div>
         <table className="w-full border-collapse text-xs border-2 border-slate-700">
           <tbody>
             <tr className="border-b border-slate-300">
-              <td className="border border-slate-400 px-3 py-2 font-bold bg-slate-50 w-1/2">قيمة البضاعة / التحصيل (COD)</td>
-              <td className="border border-slate-400 px-3 py-2 text-left font-mono tnum w-1/4">{fmtNum(codAmount)} ج.م</td>
-              <td className="border border-slate-400 px-3 py-2 bg-slate-50 w-1/4" rowSpan={4}>
+              <td className="border border-slate-400 px-3 py-1.5 font-bold bg-slate-50 w-1/2">قيمة البضاعة / التحصيل (COD)</td>
+              <td className="border border-slate-400 px-3 py-1.5 text-left font-mono tnum w-1/4">{fmtNum(codAmount)} ج.م</td>
+              <td className="border border-slate-400 px-3 py-2 bg-slate-50 w-1/4" rowSpan={finRows}>
                 <div className="text-center">
                   <div className="text-[10px] text-slate-500 mb-1">طريقة الدفع</div>
                   <div className="text-sm font-extrabold text-slate-900">{paymentMethod}</div>
                 </div>
               </td>
             </tr>
+            {/* —— جهة العميل: نولون العميل + بنود العميل (إيراد) —— */}
             <tr className="border-b border-slate-300">
-              <td className="border border-slate-400 px-3 py-2 font-bold bg-slate-50">قيمة النولون (الشحن)</td>
-              <td className="border border-slate-400 px-3 py-2 text-left font-mono tnum">{fmtNum(shipment.freightTotal ?? 0)} ج.م</td>
+              <td className="border border-slate-400 px-3 py-1.5 font-bold bg-slate-50">نولون العميل (الشحن)</td>
+              <td className="border border-slate-400 px-3 py-1.5 text-left font-mono tnum">{fmtNum(customerFreight)} ج.م</td>
             </tr>
+            {customerItems.map((it) => (
+              <tr key={`c-${it.label}`} className="border-b border-slate-300">
+                <td className="border border-slate-400 px-3 py-1.5 bg-slate-50">{it.label} (إيراد)</td>
+                <td className="border border-slate-400 px-3 py-1.5 text-left font-mono tnum">{fmtNum(it.value)} ج.م</td>
+              </tr>
+            ))}
+            <tr className="border-b border-slate-300 bg-slate-100">
+              <td className="border border-slate-400 px-3 py-1.5 font-extrabold text-slate-900">إجمالي العميل (نولون + بنود)</td>
+              <td className="border border-slate-400 px-3 py-1.5 text-left font-mono tnum font-extrabold text-slate-900">{fmtNum(customerTotal)} ج.م</td>
+            </tr>
+            {/* —— جهة المقاول: نولون المقاول + بنود المقاول (تكلفة) —— */}
             <tr className="border-b border-slate-300">
-              <td className="border border-slate-400 px-3 py-2 font-bold bg-slate-50">نولون المقاول (التكلفة)</td>
-              <td className="border border-slate-400 px-3 py-2 text-left font-mono tnum text-slate-500">{fmtNum(shipment.totalSuppliers ?? 0)} ج.م</td>
+              <td className="border border-slate-400 px-3 py-1.5 font-bold bg-slate-50">نولون المقاول (التكلفة)</td>
+              <td className="border border-slate-400 px-3 py-1.5 text-left font-mono tnum text-slate-500">{fmtNum(contractorFreight)} ج.م</td>
+            </tr>
+            {contractorItems.map((it) => (
+              <tr key={`k-${it.label}`} className="border-b border-slate-300">
+                <td className="border border-slate-400 px-3 py-1.5 bg-slate-50">{it.label} (تكلفة)</td>
+                <td className="border border-slate-400 px-3 py-1.5 text-left font-mono tnum">{fmtNum(it.value)} ج.م</td>
+              </tr>
+            ))}
+            <tr className="border-b border-slate-300">
+              <td className="border border-slate-400 px-3 py-1.5 font-extrabold text-slate-900">إجمالي المقاول (نولون + بنود)</td>
+              <td className="border border-slate-400 px-3 py-1.5 text-left font-mono tnum font-extrabold">{fmtNum(contractorTotal)} ج.م</td>
+            </tr>
+            {/* صافي ربح النقلة — الهامش الوحيد = إجمالي العميل − إجمالي المقاول (سالب أحمر) */}
+            <tr className="border-b-2 border-slate-700">
+              <td className={cn('border border-slate-700 px-3 py-1.5 font-extrabold text-slate-900 text-sm', netProfit < 0 ? 'bg-rose-50' : 'bg-emerald-50')}>
+                صافي ربح النقلة (إجمالي العميل − إجمالي المقاول)
+              </td>
+              <td className={cn('border border-slate-700 px-3 py-1.5 text-left font-mono tnum text-base font-extrabold num-ltr', netProfit < 0 ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700')}>
+                {fmtNum(netProfit)} ج.م
+              </td>
             </tr>
             <tr className="border-b-2 border-slate-700 bg-amber-50">
-              <td className="border border-slate-700 px-3 py-2.5 font-extrabold text-slate-900 text-sm bg-amber-100">
+              <td className="border border-slate-700 px-3 py-2 font-extrabold text-slate-900 text-sm bg-amber-100">
                 الإجمالي المطلوب تحصيله من المستلم
               </td>
-              <td className="border border-slate-700 px-3 py-2.5 text-left font-mono tnum text-base font-extrabold text-amber-900">
+              <td className="border border-slate-700 px-3 py-2 text-left font-mono tnum text-base font-extrabold text-amber-900">
                 {fmtNum(codAmount)} ج.م
               </td>
             </tr>
           </tbody>
         </table>
-        <div className="text-[10px] text-slate-500 mt-1">
-          هامش الربح للشركة: <span className="font-bold tnum">{fmtNum(margin)} ج.م</span> (داخلي)
-        </div>
       </div>
 
       {/* ============ شروط النقل المختصرة ============ */}
@@ -265,23 +391,23 @@ function WaybillContent({ shipment }: { shipment: any }) {
       </div>
 
       {/* ============ تذييل البوليصة والإقرارات (Signatures) ============ */}
-      <div className="grid grid-cols-3 gap-4 mt-6 mb-2">
+      <div className="grid grid-cols-3 gap-4 mt-4 mb-2">
         <div className="text-center">
-          <div className="text-xs font-bold text-slate-700 mb-10">الموظف المُصدِر / أمين المخزن</div>
+          <div className="text-xs font-bold text-slate-700 mb-6">الموظف المُصدِر / أمين المخزن</div>
           <div className="border-t-2 border-slate-500 pt-1 text-[10px] text-slate-400">الاسم والتوقيع</div>
         </div>
         <div className="text-center">
-          <div className="text-xs font-bold text-slate-700 mb-10">المندوب / السائق المستلم</div>
+          <div className="text-xs font-bold text-slate-700 mb-6">المندوب / السائق المستلم</div>
           <div className="border-t-2 border-slate-500 pt-1 text-[10px] text-slate-400">الاسم والتوقيع</div>
         </div>
         <div className="text-center">
-          <div className="text-xs font-bold text-slate-700 mb-10">المستلم النهائي (إقرار بالاستلام)</div>
+          <div className="text-xs font-bold text-slate-700 mb-6">المستلم النهائي (إقرار بالاستلام)</div>
           <div className="border-t-2 border-slate-500 pt-1 text-[10px] text-slate-400">الاسم والتوقيع والختم</div>
         </div>
       </div>
 
       {/* فاصل سفلي */}
-      <div className="text-center text-[9px] text-slate-400 mt-3 border-t border-slate-200 pt-1.5">
+      <div className="text-center text-[9px] text-slate-400 mt-2 border-t border-slate-200 pt-1.5">
         شركة النقل والشحن · نظام الإدارة المتكامل — بوليصة شحن آلية {shipment.shipmentNo} — {today}
       </div>
     </div>
