@@ -86,8 +86,8 @@ export async function ensureOperatingExpenseAccount(): Promise<void> {
 export async function ensureSeeded(): Promise<void> {
   if (seedPromise) return seedPromise
   seedPromise = (async () => {
-    const partyCount = await db.party.count()
-    if (partyCount === 0) {
+    const userCount = await db.user.count()
+    if (userCount === 0) {
       await db.seqCounter.upsert({
         where: { key: '_seed_lock' },
         update: { value: 0 },
@@ -181,7 +181,7 @@ async function seedShipmentStatusLookups(): Promise<void> {
 }
 
 async function runSeed(): Promise<void> {
-  const existing = await db.party.count()
+  const existing = await db.user.count()
   if (existing > 0) {
     await ensurePolicySetting()
     // قوائم حالات الشحنات تُزرع أيضًا على القواعد القائمة (upsert آمن) —
