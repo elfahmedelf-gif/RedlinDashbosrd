@@ -86,26 +86,20 @@ export async function ensureOperatingExpenseAccount(): Promise<void> {
 export async function ensureSeeded(): Promise<void> {
   if (seedPromise) return seedPromise
   seedPromise = (async () => {
-    if (await db.party.count() === 0) {
-      // محاولة اقتناء القفل — INSERT فريد: من ينجح يتولى البذر
-      try {
-        await db.seqCounter.create({ data: { key: '_seed_lock', value: 0 } })
-      } catch {
-        // آخر يشيّد الآن أو انتهى — انتظر اكتمال البيانات
-        for (let i = 0; i < 120; i++) {
-          if (await db.party.count() > 0) return
-          await new Promise((r) => setTimeout(r, 500))
-        }
-        throw new Error('انتهت مهلة انتظار تهيئة قاعدة البيانات')
-      }
+    const partyCount = await db.party.count()
+    if (partyCount === 0) {
+      await db.seqCounter.upsert({
+        where: { key: '_seed_lock' },
+        update: { value: 0 },
+        create: { key: '_seed_lock', value: 0 },
+      })
       try {
         await runSeed()
-      } catch (e) {
-        // أطلق القفل ليُعاد المحاولة لاحقًا
+      } finally {
         await db.seqCounter.deleteMany({ where: { key: '_seed_lock' } }).catch(() => {})
-        throw e
       }
     }
+
     // مزامنة كتالوج الصلاحيات مع قاعدة البيانات الحية — كل إقلاع خادم
     // (idempotent: تضيف الصلاحيات الجديدة فقط ولا تمس أي تخصيصات قائمة)
     try {
@@ -116,24 +110,28 @@ export async function ensureSeeded(): Promise<void> {
     } catch (e) {
       console.warn('[perm-sync] فشلت مزامنة الصلاحيات (ستُعاد في الإقلاع القادم):', (e as Error)?.message)
     }
+
     // تصحيح شجرة الحسابات — يضمن ظهور الحسابات التفصيلية تحت مجموعاتها في كل الإقلاعات
     try {
       await ensureAccountTree()
     } catch (e) {
       console.warn('[seed] فشل تصحيح شجرة الحسابات:', (e as Error)?.message)
     }
+
     // حساب مصروفات عمومية وإدارية (5105) — يُنشأ على القواعد القائمة إن لم يوجد (idempotent)
     try {
       await ensureOperatingExpenseAccount()
     } catch (e) {
       console.warn('[seed] فشل إنشاء حساب المصروفات العمومية:', (e as Error)?.message)
     }
+
     // إعدادات النظام الأساسية (idempotent upserts — تنشئ ما ينقص فقط في كل إقلاع)
     try {
       await ensurePolicySetting()
     } catch (e) {
       console.warn('[seed] فشلت مزامنة إعدادات النظام:', (e as Error)?.message)
     }
+
     // قوائم حالات الشحنات (idempotent) — يضمن ظهور الحالات الجديدة (مبيت/تعتيق)
     // في قوائم النظام على القواعد القائمة دون إعادة تهيئة
     try {
@@ -141,6 +139,7 @@ export async function ensureSeeded(): Promise<void> {
     } catch (e) {
       console.warn('[seed] فشلت مزامنة قوائم حالات الشحنات:', (e as Error)?.message)
     }
+
     // أنواع الشاحنات الأصلية الثلاثة (idempotent) — تُزرع على القواعد القائمة أيضًا
     // (شاحنة 1.5 طن / 3 طن / 6 متر — مرتبطة بأعمدة ton15/ton3/m6 القديمة)
     try {
